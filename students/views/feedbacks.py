@@ -49,7 +49,9 @@ class StudentFeedbacksView(StudentOnly, TemplateView):
     def triage_feedbacks(user):
         return [
             {
-                "subject": f"Triagem - {student_patient_label(feedback.triage.patient)}",
+                "subject": (
+                    f"Triagem - {student_patient_label(feedback.triage.patient)}"
+                ),
                 "author": feedback.author.get_full_name()
                 if feedback.author
                 else NO_AUTHOR,

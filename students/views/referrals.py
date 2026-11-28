@@ -32,8 +32,10 @@ class StudentReferralsView(StudentOnly, TemplateView):
     @staticmethod
     def referrals(user, today):
         return [
-            {"patient": student_patient_label(case.patient)}
-            | referral_status(case, today)
+            {
+                "patient": student_patient_label(case.patient),
+                **referral_status(case, today),
+            }
             for case in CaseAssignment.objects.visible_to(user)
             .filter(end_date__isnull=True)
             .select_related("patient")

@@ -115,7 +115,9 @@ class HomeEstudanteView(StudentOnly, TemplateView):
 
         return activity | {
             "title": "Encaminhamento concluído",
-            "detail": f"{student_patient_label(case.patient)} em {case.acting_area.nome}",
+            "detail": (
+                f"{student_patient_label(case.patient)} em {case.acting_area.nome}"
+            ),
             "label": "Ativo",
             "level": "success",
         }
