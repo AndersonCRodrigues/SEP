@@ -1,12 +1,18 @@
+from datetime import timedelta
 from unittest.mock import patch
 
-from django.db import DatabaseError
+from django.db import DatabaseError, IntegrityError
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
+from areas.models import AreaActing
 from core.models import CustomUser
-from students.models import Advising, Student
+from patient.models import Patient, ProgressNote
+from students.models import Advising, CaseAssignment, FeedbackRead, Student
+from students.views.feedbacks import feedback_status
 from teacher.models import Teacher
+from triage.models import TriageFeedback, TriageRecord
 
 SYNC_PATH = "students.views.account.sincronizar_grupo"
 EMAIL_ALUNO = "novo.aluno@teste.com"
@@ -97,3 +103,260 @@ class CadastrarAlunoTransacaoTests(TestCase):
         self.assertContains(resposta, "tente novamente")
         self.assertFalse(Advising.objects.filter(student__email=EMAIL_ALUNO).exists())
         self.assertFalse(Student.objects.filter(email=EMAIL_ALUNO).exists())
+
+
+class FeedbackStatusUnitTests(TestCase):
+    def setUp(self):
+        self.base = timezone.now()
+
+    def test_sem_leitura_apos_25_horas_continua_novo(self):
+        criado = self.base - timedelta(hours=25)
+        label, level = feedback_status(criado, criado, read_at=None)
+        self.assertEqual((label, level), ("Novo", "warning"))
+
+    def test_lido_pelo_destinatario_marca_como_lida(self):
+        criado = self.base - timedelta(hours=25)
+        lido = self.base - timedelta(hours=1)
+        label, level = feedback_status(criado, criado, read_at=lido)
+        self.assertEqual((label, level), ("Lida", "success"))
+
+    def test_edicao_posterior_a_leitura_marca_como_editada(self):
+        criado = self.base - timedelta(hours=5)
+        lido = self.base - timedelta(hours=3)
+        editado = self.base - timedelta(hours=2)
+        label, level = feedback_status(criado, editado, read_at=lido)
+        self.assertEqual((label, level), ("Editada", "danger"))
+
+    def test_edicao_rapida_apos_leitura_tambem_marca_como_editada(self):
+        criado = self.base - timedelta(seconds=30)
+        lido = self.base - timedelta(seconds=20)
+        editado = self.base - timedelta(seconds=10)
+        label, level = feedback_status(criado, editado, read_at=lido)
+        self.assertEqual((label, level), ("Editada", "danger"))
+
+    def test_edicao_antes_da_primeira_leitura_nao_afirma_leitura(self):
+        criado = self.base - timedelta(hours=30)
+        editado = self.base - timedelta(hours=28)
+        label, level = feedback_status(criado, editado, read_at=None)
+        self.assertEqual((label, level), ("Editada", "danger"))
+
+    def test_nova_leitura_apos_edicao_volta_para_lida(self):
+        criado = self.base - timedelta(hours=30)
+        editado = self.base - timedelta(hours=28)
+        lido = self.base - timedelta(hours=1)
+        label, level = feedback_status(criado, editado, read_at=lido)
+        self.assertEqual((label, level), ("Lida", "success"))
+
+
+class FeedbackReadStateTests(TestCase):
+    def setUp(self):
+        self.area = AreaActing.objects.create(nome="Psicologia Clínica")
+        self.supervisor = self._criar_professor(
+            email="supervisor.fb@teste.com",
+            first_name="Carla",
+            last_name="Mendes",
+            cpf="10000000108",
+            crp="05/20001",
+            role=CustomUser.Role.SUPERVISOR,
+        )
+        self.aluno_a = self._criar_aluno(
+            email="aluno.a@teste.com",
+            first_name="Ana",
+            last_name="Silva",
+            cpf="10000000280",
+            matricula="2026101",
+        )
+        self.aluno_b = self._criar_aluno(
+            email="aluno.b@teste.com",
+            first_name="Bruno",
+            last_name="Souza",
+            cpf="10000000361",
+            matricula="2026102",
+        )
+        self.paciente_a = self._criar_paciente(
+            email="paciente.a@teste.com",
+            first_name="Carlos",
+            last_name="Pereira",
+            cpf="10000000442",
+        )
+        self.paciente_b = self._criar_paciente(
+            email="paciente.b@teste.com",
+            first_name="Daniela",
+            last_name="Costa",
+            cpf="10000000523",
+        )
+
+    def _criar_professor(self, **kwargs):
+        professor = Teacher(**campos_do_modelo(Teacher, ENDERECO), **kwargs)
+        professor.set_password("Senha@12345")
+        professor.save()
+        return professor
+
+    def _criar_aluno(self, **kwargs):
+        aluno = Student(**campos_do_modelo(Student, ENDERECO), **kwargs)
+        aluno.set_password("Senha@12345")
+        aluno.save()
+        return aluno
+
+    def _criar_paciente(self, **kwargs):
+        paciente = Patient(**campos_do_modelo(Patient, ENDERECO), **kwargs)
+        paciente.set_password("Senha@12345")
+        paciente.save()
+        return paciente
+
+    def _designar_caso(self, aluno, paciente):
+        if paciente.flow_status != Patient.FlowStatus.IN_TREATMENT:
+            Patient.objects.filter(pk=paciente.pk).update(
+                flow_status=Patient.FlowStatus.REFERRED
+            )
+            paciente.refresh_from_db()
+        return CaseAssignment.objects.assign(aluno, paciente, acting_area=self.area)
+
+    def _criar_feedback_triagem(self, aluno, paciente, horas_atras=0, texto="Parecer"):
+        triagem = TriageRecord.objects.create(
+            patient=paciente,
+            student_author=aluno,
+            chief_complaint="Queixa de teste",
+        )
+        feedback = TriageFeedback.objects.create(
+            triage=triagem,
+            author=self.supervisor,
+            content=texto,
+        )
+        if horas_atras:
+            momento = timezone.now() - timedelta(hours=horas_atras)
+            TriageFeedback.objects.filter(pk=feedback.pk).update(
+                created_at=momento, updated_at=momento
+            )
+            feedback.refresh_from_db()
+        return feedback
+
+    def _criar_nota_confirmada(self, aluno, paciente, horas_atras=0):
+        momento = timezone.now() - timedelta(hours=horas_atras)
+        nota = ProgressNote.objects.create(
+            patient=paciente,
+            student=aluno,
+            acting_area=self.area,
+            content="Evolução confirmada",
+            session_date=timezone.localdate(),
+            confirmed_by=self.supervisor,
+            confirmed_at=momento,
+        )
+        ProgressNote.objects.filter(pk=nota.pk).update(
+            confirmed_at=momento, updated_at=momento
+        )
+        nota.refresh_from_db()
+        return nota
+
+    def test_apos_25_horas_sem_abrir_nao_afirma_leitura(self):
+        self._criar_feedback_triagem(self.aluno_a, self.paciente_a, horas_atras=25)
+        self._designar_caso(self.aluno_a, self.paciente_a)
+        self._criar_nota_confirmada(self.aluno_a, self.paciente_a, horas_atras=26)
+
+        self.client.force_login(self.aluno_a)
+
+        lista = self.client.get(reverse("students:feedbacks"))
+        self.assertEqual(lista.status_code, 200)
+        labels = [item["label"] for item in lista.context["feedbacks"]]
+        self.assertEqual(labels, ["Novo", "Novo"])
+
+        # Reabrir a listagem sem registro de leitura não marca os itens como lidos
+        lista_novamente = self.client.get(reverse("students:feedbacks"))
+        labels_novamente = [
+            item["label"] for item in lista_novamente.context["feedbacks"]
+        ]
+        self.assertEqual(labels_novamente, ["Novo", "Novo"])
+
+        # A home também não deve afirmar leitura
+        home = self.client.get(reverse("students:home"))
+        atividade_fb = next(
+            a for a in home.context["activities"] if a["kind"] == "feedback"
+        )
+        self.assertEqual(atividade_fb["label"], "Novo")
+
+    def test_dois_alunos_tem_estados_de_leitura_independentes_em_triagens(self):
+        fb_a = self._criar_feedback_triagem(
+            self.aluno_a, self.paciente_a, horas_atras=25, texto="Parecer A"
+        )
+        self._criar_feedback_triagem(
+            self.aluno_b, self.paciente_b, horas_atras=25, texto="Parecer B"
+        )
+
+        # Apenas o Aluno A registra leitura do seu feedback
+        FeedbackRead.mark_triage_feedback(self.aluno_a, fb_a)
+
+        self.client.force_login(self.aluno_a)
+        lista_a = self.client.get(reverse("students:feedbacks"))
+        self.assertEqual(lista_a.context["feedbacks"][0]["label"], "Lida")
+
+        # Aluno B sem leitura continua vendo Novo mesmo após 25h
+        self.client.force_login(self.aluno_b)
+        lista_b = self.client.get(reverse("students:feedbacks"))
+        self.assertEqual(lista_b.context["feedbacks"][0]["label"], "Novo")
+
+    def test_dois_alunos_compartilhando_prontuario_tem_leitura_por_destinatario(self):
+        self._designar_caso(self.aluno_a, self.paciente_a)
+        self._designar_caso(self.aluno_b, self.paciente_a)
+        nota = self._criar_nota_confirmada(
+            self.aluno_a, self.paciente_a, horas_atras=25
+        )
+
+        # Aluno A lê a evolução confirmada
+        FeedbackRead.mark_progress_note(self.aluno_a, nota)
+
+        self.client.force_login(self.aluno_a)
+        lista_a = self.client.get(reverse("students:feedbacks"))
+        self.assertEqual(lista_a.context["feedbacks"][0]["label"], "Lida")
+
+        # Aluno B vê a mesma evolução ainda como Novo
+        self.client.force_login(self.aluno_b)
+        lista_b = self.client.get(reverse("students:feedbacks"))
+        self.assertEqual(lista_b.context["feedbacks"][0]["label"], "Novo")
+
+        # Edição posterior invalida a leitura do Aluno A
+        ProgressNote.objects.filter(pk=nota.pk).update(
+            content="Evolução revisada",
+            updated_at=timezone.now() + timedelta(minutes=5),
+        )
+        self.client.force_login(self.aluno_a)
+        lista_a_editada = self.client.get(reverse("students:feedbacks"))
+        self.assertEqual(lista_a_editada.context["feedbacks"][0]["label"], "Editada")
+
+    def test_edicao_posterior_invalida_leitura_ate_nova_leitura(self):
+        fb = self._criar_feedback_triagem(
+            self.aluno_a, self.paciente_a, horas_atras=25, texto="Versão 1"
+        )
+        url_lista = reverse("students:feedbacks")
+
+        FeedbackRead.mark_triage_feedback(self.aluno_a, fb)
+
+        self.client.force_login(self.aluno_a)
+        lista_lida = self.client.get(url_lista)
+        self.assertEqual(lista_lida.context["feedbacks"][0]["label"], "Lida")
+
+        # Edição posterior pelo supervisor
+        edicao = timezone.now() + timedelta(seconds=10)
+        TriageFeedback.objects.filter(pk=fb.pk).update(
+            content="Versão 2 editada",
+            updated_at=edicao,
+        )
+
+        lista_editada = self.client.get(url_lista)
+        self.assertEqual(lista_editada.context["feedbacks"][0]["label"], "Editada")
+
+        home_editada = self.client.get(reverse("students:home"))
+        atividade_fb = next(
+            a for a in home_editada.context["activities"] if a["kind"] == "feedback"
+        )
+        self.assertEqual(atividade_fb["label"], "Editada")
+
+        # Nova leitura após a edição volta para Lida
+        FeedbackRead.mark_triage_feedback(
+            self.aluno_a, fb, read_at=edicao + timedelta(seconds=5)
+        )
+        lista_relida = self.client.get(url_lista)
+        self.assertEqual(lista_relida.context["feedbacks"][0]["label"], "Lida")
+
+    def test_feedback_read_exige_exatamente_um_alvo(self):
+        with self.assertRaises(IntegrityError):
+            FeedbackRead.objects.create(recipient=self.aluno_a)
