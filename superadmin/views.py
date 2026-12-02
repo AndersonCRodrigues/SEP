@@ -47,8 +47,11 @@ class HomeSuperadminView(GroupRequiredMixin, TemplateView):
 
     @staticmethod
     def momento(quando):
-        return f"{timezone.localtime(quando):%d/%m %H:%M}" if quando else "sem data"
-
+        return (
+            f"{timezone.localtime(quando):%d/%m %H:%M}"
+            if quando else "data desconhecida"
+        )
+    
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
@@ -212,7 +215,7 @@ class RolePermissionScopeUpdateView(GroupRequiredMixin, UpdateView):
 
 class BackupListView(GroupRequiredMixin, ListView):
     required_group = "Superadmin"
-    model = BackupRecord
+    queryset = BackupRecord.objects.latest_first()
     template_name = "superadmin/backups.html"
     context_object_name = "backups"
 
