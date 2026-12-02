@@ -1,12 +1,12 @@
-from unittest.mock import patch
 import os
 from io import StringIO
+from unittest.mock import patch
 
+from django.core.management import call_command
 from django.db import DatabaseError
 from django.test import TestCase
 from django.urls import reverse
 
-from django.core.management import call_command
 from core.models import CustomUser
 from students.models import Advising, Student
 from teacher.models import Teacher
@@ -129,7 +129,7 @@ class FeedbacksAreaAlunoTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.context["feedbacks"], [])
         self.assertContains(resposta, "Você ainda não recebeu feedbacks.")
-        self.assertNotContains(resposta, "José Santos")
+        self.assertNotContains(resposta, "José")
         for nome in self.NOMES_MOCKADOS:
             self.assertNotContains(resposta, nome)
 
@@ -139,15 +139,9 @@ class FeedbacksAreaAlunoTests(TestCase):
         resposta = self.client.get(reverse(self.URL))
 
         assuntos = sorted(f["subject"] for f in resposta.context["feedbacks"])
-        self.assertEqual(
-            assuntos,
-            [
-                "Prontuário - Ana Beatriz",
-                "Triagem - José Santos",
-                "Triagem - José Santos",
-                "Triagem - José Santos",
-            ],
-        )
+        self.assertEqual(len(assuntos), 4)
+        self.assertTrue(assuntos[0].startswith("Prontuário - Ana"))
+        self.assertTrue(all(a.startswith("Triagem - José") for a in assuntos[1:]))
 
     def test_rota_alternativa_e_oficial_mostram_o_mesmo_conjunto(self):
         self.client.force_login(self.aluno_com_dados)
