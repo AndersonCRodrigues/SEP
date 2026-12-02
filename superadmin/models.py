@@ -1,6 +1,6 @@
 from django.db import models
 from django.db.models import Case, F, Q, Value, When
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Now
 from core.models import CustomUser
 from core.validators import PERCENT_RANGE, PERCENT_VALIDATORS
 from django.core.exceptions import ValidationError
@@ -121,7 +121,7 @@ BACKUP_DATE_RULES = {
 
 
 def has_required_date(status, fields):
-    rule = ~Q(status=status) | Q(date_unknown=True)
+    rule = ~Q(status=status) | Q(date_unknown=True, created_at__isnull=True)
     for field in fields:
         rule |= Q(**{f"{field}__isnull": False})
     return rule
@@ -137,6 +137,23 @@ class BackupRecordQuerySet(models.QuerySet):
             )
         ).order_by(F("event_at").desc(nulls_last=True), "-pk")
 
+    def by_activity(self):
+        return (
+            self.latest_first()
+            .annotate(
+                activity_at=Case(
+                    When(status=BackupStatus.AGENDADO, then="created_at"),
+                    When(
+                        executado_em__isnull=True,
+                        agendado_para__gt=Now(),
+                        then="created_at",
+                    ),
+                    default="event_at",
+                )
+            )
+            .order_by(F("activity_at").desc(nulls_last=True), "-pk")
+        )
+
 
 class BackupRecord(models.Model):
     Status = BackupStatus
@@ -150,6 +167,9 @@ class BackupRecord(models.Model):
     agendado_para = models.DateTimeField(null=True, blank=True)
     date_unknown = models.BooleanField(
         default=False, editable=False, verbose_name="Data desconhecida"
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True, null=True, verbose_name="Criado em"
     )
 
     objects = BackupRecordQuerySet.as_manager()
@@ -170,10 +190,22 @@ class BackupRecord(models.Model):
     def __str__(self):
         return f"{self.escopo} ({self.get_status_display()})"
 
+    def failure_reason(self):
+        if self.status != self.Status.FALHOU:
+            return ""
+        if self.executado_em:
+            return "falha na execução"
+        return "falha no agendamento" if self.agendado_para else ""
+
+    def summary(self):
+        reason = self.failure_reason()
+        return f"{self.escopo} — {reason}" if reason else self.escopo
+
     def clean(self):
         super().clean()
         fields, message = BACKUP_DATE_RULES.get(self.status, ((), ""))
-        if self.date_unknown or not fields:
+        is_legacy = self.date_unknown and not self._state.adding and not self.created_at
+        if is_legacy or not fields:
             return
         if not any(getattr(self, field) for field in fields):
             raise ValidationError({fields[0]: message})
