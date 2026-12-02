@@ -3,6 +3,7 @@ from django.db.models import Case, F, Q, Value, When
 from django.db.models.functions import Coalesce
 from core.models import CustomUser
 from core.validators import PERCENT_RANGE, PERCENT_VALIDATORS
+from django.core.exceptions import ValidationError
 
 
 PERCENT_FIELDS = ("uptime_percent", "cpu_percent", "memoria_percent")
@@ -96,32 +97,83 @@ class RolePermissionScope(models.Model):
         return f"{self.get_role_display()} — {self.escopo_acesso}"
 
 
+class BackupStatus(models.TextChoices):
+    CONCLUIDO = "OK", "Concluído"
+    AGENDADO = "AG", "Agendado"
+    FALHOU = "ER", "Falhou"
+
+
+BACKUP_DATE_RULES = {
+    BackupStatus.CONCLUIDO: (
+        ("executado_em",),
+        "Backup concluído precisa da data de execução.",
+    ),
+    BackupStatus.AGENDADO: (
+        ("agendado_para",),
+        "Backup agendado precisa da data de agendamento.",
+    ),
+    BackupStatus.FALHOU: (
+        ("executado_em", "agendado_para"),
+        "Backup com falha precisa da data de execução ou de agendamento.",
+    ),
+}
+
+
+def has_required_date(status, fields):
+    rule = ~Q(status=status) | Q(date_unknown=True)
+    for field in fields:
+        rule |= Q(**{f"{field}__isnull": False})
+    return rule
+
+
 class BackupRecordQuerySet(models.QuerySet):
     def latest_first(self):
         return self.annotate(
-            event_at=Coalesce("executado_em", "agendado_para")
+            event_at=Case(
+                When(status=BackupStatus.CONCLUIDO, then="executado_em"),
+                When(status=BackupStatus.AGENDADO, then="agendado_para"),
+                default=Coalesce("executado_em", "agendado_para"),
+            )
         ).order_by(F("event_at").desc(nulls_last=True), "-pk")
 
 
 class BackupRecord(models.Model):
-    class Status(models.TextChoices):
-        CONCLUIDO = "OK", "Concluído"
-        AGENDADO = "AG", "Agendado"
-        FALHOU = "ER", "Falhou"
+    Status = BackupStatus
 
     escopo = models.CharField(max_length=100, verbose_name="Escopo")
     tamanho = models.CharField(max_length=20, blank=True, verbose_name="Tamanho")
     status = models.CharField(
         max_length=2, choices=Status.choices, default=Status.AGENDADO
-    )
+    )    
     executado_em = models.DateTimeField(null=True, blank=True)
     agendado_para = models.DateTimeField(null=True, blank=True)
+    date_unknown = models.BooleanField(
+        default=False, editable=False, verbose_name="Data desconhecida"
+    )
+
     objects = BackupRecordQuerySet.as_manager()
 
     class Meta:
         verbose_name = "Registro de backup"
         verbose_name_plural = "Registros de backup"
         ordering = ["-executado_em", "-agendado_para"]
+        constraints = [
+            models.CheckConstraint(
+                condition=has_required_date(status, fields),
+                name=f"backuprecord_{status.name.lower()}_has_date",
+                violation_error_message=message,
+            )
+            for status, (fields, message) in BACKUP_DATE_RULES.items()
+        ]
 
     def __str__(self):
         return f"{self.escopo} ({self.get_status_display()})"
+
+    def clean(self):
+        super().clean()
+        fields, message = BACKUP_DATE_RULES.get(self.status, ((), ""))
+        if self.date_unknown or not fields:
+            return
+        if not any(getattr(self, field) for field in fields):
+            raise ValidationError({fields[0]: message})
+    
