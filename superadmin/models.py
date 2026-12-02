@@ -1,12 +1,11 @@
 from django.db import models
-
-from django.db.models import Case, Q, Value, When
+from django.db.models import Case, F, Q, Value, When
+from django.db.models.functions import Coalesce
 from core.models import CustomUser
 from core.validators import PERCENT_RANGE, PERCENT_VALIDATORS
 
 
 PERCENT_FIELDS = ("uptime_percent", "cpu_percent", "memoria_percent")
-
 
 class ServerStatusQuerySet(models.QuerySet):
     def with_alert(self):
@@ -97,6 +96,13 @@ class RolePermissionScope(models.Model):
         return f"{self.get_role_display()} — {self.escopo_acesso}"
 
 
+class BackupRecordQuerySet(models.QuerySet):
+    def latest_first(self):
+        return self.annotate(
+            event_at=Coalesce("executado_em", "agendado_para")
+        ).order_by(F("event_at").desc(nulls_last=True), "-pk")
+
+
 class BackupRecord(models.Model):
     class Status(models.TextChoices):
         CONCLUIDO = "OK", "Concluído"
@@ -110,6 +116,7 @@ class BackupRecord(models.Model):
     )
     executado_em = models.DateTimeField(null=True, blank=True)
     agendado_para = models.DateTimeField(null=True, blank=True)
+    objects = BackupRecordQuerySet.as_manager()
 
     class Meta:
         verbose_name = "Registro de backup"
