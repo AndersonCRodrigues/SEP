@@ -49,9 +49,10 @@ class HomeSuperadminView(GroupRequiredMixin, TemplateView):
     def momento(quando):
         return (
             f"{timezone.localtime(quando):%d/%m %H:%M}"
-            if quando else "data desconhecida"
+            if quando
+            else "data desconhecida"
         )
-    
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
@@ -98,16 +99,16 @@ class HomeSuperadminView(GroupRequiredMixin, TemplateView):
     def recent_activities(self):
         items = []
 
-        for backup in BackupRecord.objects.latest_first()[: self.ACTIVITIES_SHOWN]:
+        for backup in BackupRecord.objects.by_activity()[: self.ACTIVITIES_SHOWN]:
             items.append(
                 {
                     "kind": "backup",
                     "title": backup_title(backup),
                     **backup_badge(backup),
-                    "detail": f"{self.momento(backup.event_at)} — {backup.escopo}",
+                    "detail": f"{self.momento(backup.event_at)} — {backup.summary()}",
                     "url": reverse("superadmin:backups"),
                     "link_label": "Ver backups",
-                    "when": backup.event_at,
+                    "when": backup.activity_at,
                 }
             )
 
