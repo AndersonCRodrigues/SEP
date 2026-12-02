@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 
 PERCENT_FIELDS = ("uptime_percent", "cpu_percent", "memoria_percent")
 
+
 class ServerStatusQuerySet(models.QuerySet):
     def with_alert(self):
         Health = self.model.Health
@@ -144,7 +145,7 @@ class BackupRecord(models.Model):
     tamanho = models.CharField(max_length=20, blank=True, verbose_name="Tamanho")
     status = models.CharField(
         max_length=2, choices=Status.choices, default=Status.AGENDADO
-    )    
+    )
     executado_em = models.DateTimeField(null=True, blank=True)
     agendado_para = models.DateTimeField(null=True, blank=True)
     date_unknown = models.BooleanField(
@@ -176,4 +177,3 @@ class BackupRecord(models.Model):
             return
         if not any(getattr(self, field) for field in fields):
             raise ValidationError({fields[0]: message})
-    
