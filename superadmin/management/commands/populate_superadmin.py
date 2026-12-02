@@ -1,5 +1,8 @@
 import os
 
+from datetime import timedelta
+
+from django.utils import timezone
 from django.core.management.base import BaseCommand
 
 from core.models import CustomUser
@@ -74,17 +77,21 @@ class Command(BaseCommand):
         )
 
         if not BackupRecord.objects.exists():
+            now = timezone.now()
             BackupRecord.objects.create(
                 escopo="Banco de dados clínico",
                 tamanho="2.4 GB",
                 status=BackupRecord.Status.CONCLUIDO,
+                executado_em=now - timedelta(days=1),
             )
             BackupRecord.objects.create(
                 escopo="Infraestrutura completa",
                 tamanho="11.8 GB",
                 status=BackupRecord.Status.CONCLUIDO,
+                executado_em=now - timedelta(days=2),
             )
             BackupRecord.objects.create(
-                escopo="Banco de dados clínico", status=BackupRecord.Status.AGENDADO
+                escopo="Banco de dados clínico",
+                status=BackupRecord.Status.AGENDADO,
+                agendado_para=now + timedelta(days=1),
             )
-            self.stdout.write(self.style.SUCCESS("3 registro(s) de backup criado(s)."))
