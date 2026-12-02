@@ -5,7 +5,6 @@ from core.models import CustomUser
 from django.db.models.functions import Coalesce
 
 
-
 class ServerStatusQuerySet(models.QuerySet):
     def with_alert(self):
         Health = self.model.Health
