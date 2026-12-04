@@ -8,7 +8,8 @@ from core.models import CustomUser
 from core.permissions import ALL, BusinessRulesMixin, RoleScopedQuerySet
 from students.models import Student
 from utils.fields import EncryptedTextField
-from .room import RoomBooking,Room
+from .room import RoomBooking, Room
+
 Role = CustomUser.Role
 
 
@@ -21,7 +22,6 @@ class AppointmentRequestStudentQuerySet(RoleScopedQuerySet):
 
 
 class AppointmentRequestStudent(BusinessRulesMixin, models.Model):
-
     class Status(models.TextChoices):
         PENDING = "PE", "Pendente"
         ACCEPTED = "AC", "Aceita"
@@ -34,21 +34,17 @@ class AppointmentRequestStudent(BusinessRulesMixin, models.Model):
         verbose_name="Aluno",
     )
 
-    chosen_day=models.IntegerField(
-        choices= RoomBooking.Weekday.choices,
-        verbose_name="Escolha apenas um dia "
-        
+    chosen_day = models.IntegerField(
+        choices=RoomBooking.Weekday.choices, verbose_name="Escolha apenas um dia "
     )
-    
-    student_room=models.ForeignKey(
+
+    student_room = models.ForeignKey(
         Room,
         on_delete=models.PROTECT,
         related_name="student_room_request",
-        verbose_name="Salas disponíveis"
+        verbose_name="Salas disponíveis",
     )
-    chosen_time=models.TimeField(
-        verbose_name="Hórarios disponíveis"
-    )
+    chosen_time = models.TimeField(verbose_name="Hórarios disponíveis")
 
     notes = EncryptedTextField(blank=True, verbose_name="Observações")
 
@@ -75,6 +71,7 @@ class AppointmentRequestStudent(BusinessRulesMixin, models.Model):
         blank=True,
         verbose_name="Respondida em",
     )
+
     def __str__(self):
         return f"{self.student} selecionou a sala {self.student_room} para o dia {self.chosen_day}"
 
@@ -109,13 +106,11 @@ class AppointmentRequestStudent(BusinessRulesMixin, models.Model):
                 name="request_student_answered_only_when_not_pending",
             ),
             models.UniqueConstraint(
-                fields=["student_room","chosen_day","chosen_time"],
+                fields=["student_room", "chosen_day", "chosen_time"],
                 condition=Q(status="PE"),
                 name="one_pending_request_per_room",
-                violation_error_message=(
-                    "Esta vaga já foi solicitada por outro aluno"
-                )
-            )
+                violation_error_message=("Esta vaga já foi solicitada por outro aluno"),
+            ),
         ]
 
     @property
@@ -151,5 +146,3 @@ class AppointmentRequestStudent(BusinessRulesMixin, models.Model):
         self.response = response_text
         self.answered_by = answered_by
         self.answered_at = answered_at
-
-    

@@ -32,5 +32,5 @@ __all__ = [
     "TriageCompletedView",
     "TriagemAlunoView",
     "cadastrar_aluno",
-    "AppointmentRequestView"
+    "AppointmentRequestView",
 ]

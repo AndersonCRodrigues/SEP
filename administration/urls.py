@@ -40,6 +40,9 @@ urlpatterns = [
         views.PatientFirstAccessReissueView.as_view(),
         name="reenviar_primeiro_acesso",
     ),
-    path("solicitacoes/<int:pk>/responder/",views.AnswerRequestView.as_view(),name="responder_solicitacoes",
-),
+    path(
+        "solicitacoes/<int:pk>/responder/",
+        views.AnswerRequestView.as_view(),
+        name="responder_solicitacoes",
+    ),
 ]

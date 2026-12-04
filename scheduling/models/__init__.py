@@ -8,5 +8,5 @@ __all__ = [
     "AppointmentRequest",
     "Room",
     "RoomBooking",
-    "AppointmentRequestStudent"
+    "AppointmentRequestStudent",
 ]

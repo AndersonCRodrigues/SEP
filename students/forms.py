@@ -1,17 +1,12 @@
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
-from django.utils import timezone
 from core.models import CustomUser
 
 from .models import TERM_VALIDATOR, Student
 
 
-from core.models import CustomUser
-from scheduling.models import AppointmentRequestStudent,RoomBooking,Room
+from scheduling.models import AppointmentRequestStudent, RoomBooking, Room
 from datetime import time
-
-
-
 
 
 class AlunoCreationForm(UserCreationForm):
@@ -98,14 +93,49 @@ class AlunoCreationForm(UserCreationForm):
 
 class AppointmentRequestForm(forms.ModelForm):
     NOTES_LIMIT = 500
-    hour_rooms={RoomBooking.Weekday.FRIDAY:[time(8),time(10),time(12),time(14),time(16),time(18)],
-            RoomBooking.Weekday.MONDAY:[time(9),time(11),time(13),time(15),time(17)],
-            RoomBooking.Weekday.SATURDAY:[time(7),time(9),time(10),time(12),time(13),time(14)],
-            RoomBooking.Weekday.THURSDAY:[time(6),time(10),time(15),time(16),time(17),time(17)],
-            RoomBooking.Weekday.TUESDAY:[time(8),time(9),time(10),time(11),time(12),time(13)],
-            RoomBooking.Weekday.WEDNESDAY:[time(8),time(10),time(12),time(14),time(16),time(17)],
-        
-            }
+    hour_rooms = {
+        RoomBooking.Weekday.FRIDAY: [
+            time(8),
+            time(10),
+            time(12),
+            time(14),
+            time(16),
+            time(18),
+        ],
+        RoomBooking.Weekday.MONDAY: [time(9), time(11), time(13), time(15), time(17)],
+        RoomBooking.Weekday.SATURDAY: [
+            time(7),
+            time(9),
+            time(10),
+            time(12),
+            time(13),
+            time(14),
+        ],
+        RoomBooking.Weekday.THURSDAY: [
+            time(6),
+            time(10),
+            time(15),
+            time(16),
+            time(17),
+            time(17),
+        ],
+        RoomBooking.Weekday.TUESDAY: [
+            time(8),
+            time(9),
+            time(10),
+            time(11),
+            time(12),
+            time(13),
+        ],
+        RoomBooking.Weekday.WEDNESDAY: [
+            time(8),
+            time(10),
+            time(12),
+            time(14),
+            time(16),
+            time(17),
+        ],
+    }
 
     notes = forms.CharField(
         label="Observações (opcional)",
@@ -119,10 +149,9 @@ class AppointmentRequestForm(forms.ModelForm):
 
     class Meta:
         model = AppointmentRequestStudent
-        fields = ("chosen_day","chosen_time", "notes","student_room")
+        fields = ("chosen_day", "chosen_time", "notes", "student_room")
         widgets = {
             "chosen_day": forms.RadioSelect,
-            
         }
         error_messages = {
             "chosen_day": {
@@ -132,16 +161,17 @@ class AppointmentRequestForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
-        day=kwargs.pop("day",None)
+        day = kwargs.pop("day", None)
         super().__init__(*args, **kwargs)
         if day and day.isdigit():
-            num_day=int(day)
-            day_list=self.hour_rooms.get(num_day,[])
-            choices = [(hour.strftime("%H:%M"), hour.strftime("%H:%M")) for hour in day_list]
+            num_day = int(day)
+            day_list = self.hour_rooms.get(num_day, [])
+            choices = [
+                (hour.strftime("%H:%M"), hour.strftime("%H:%M")) for hour in day_list
+            ]
             self.fields["chosen_time"].widget = forms.Select(choices=choices)
             self.fields["chosen_day"].initial = num_day
-        self.fields["student_room"].queryset=Room.objects.usable()
-        
+        self.fields["student_room"].queryset = Room.objects.usable()
 
     def save_for(self, student):
         self.instance.student = student

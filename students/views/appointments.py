@@ -2,9 +2,7 @@ from django.contrib import messages
 from django.db import DatabaseError, IntegrityError, transaction
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.utils import timezone
 from django.views.generic import FormView
-from datetime import time
 
 from scheduling.models import AppointmentRequestStudent
 
@@ -13,10 +11,7 @@ from ..models import Student
 from .access import StudentOnly
 
 
-
 RequestStatus = AppointmentRequestStudent.Status
-
-
 
 
 class AppointmentRequestView(StudentOnly, FormView):
@@ -79,9 +74,8 @@ class AppointmentRequestView(StudentOnly, FormView):
 
         messages.success(self.request, self.SENT)
         return super().form_valid(form)
-    
+
     def get_form_kwargs(self):
-        kwargs= super().get_form_kwargs()
-        kwargs["day"]=self.request.GET.get("day")
+        kwargs = super().get_form_kwargs()
+        kwargs["day"] = self.request.GET.get("day")
         return kwargs
-   
