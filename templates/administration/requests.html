@@ -1,0 +1,21 @@
+{% extends "administration/base_admin.html" %}
+{% load static components %}
+
+{% block title %}Solicitações{% endblock %}
+{% block content %}
+{% for pedido in pedidos %}
+  <p>Aluno:{{ pedido.student }}</p>
+  <p>Sala:{{ pedido.student_room }}</p>
+  <p>Horário: {{ pedido.chosen_time|time:"H:i" }}</p>
+  <p>Dia: {{ pedido.get_chosen_day_display }}</p>
+  <p>Anotações:{{ pedido.notes }}</p>
+  <form action="{% url 'administration:responder_solicitacoes' pedido.pk %}" method="post">
+    {% csrf_token %}
+    <textarea name="response"></textarea>
+  <button type="submit" name="decisao" value="aceitar">Aceitar</button>
+  <button type="submit" name="decisao" value="recusar">Recusar</button>
+  </form>
+{% empty %}
+  <p>Nenhuma Solicitações.</p>
+{% endfor %}
+{% endblock %}
