@@ -37,13 +37,19 @@ class LoginEmailOuMatriculaForm(AuthenticationForm):
 
 
 class ForcePasswordChangeForm(PasswordChangeForm):
-    def clean_new_password2(self):
-        new_password = super().clean_new_password2()
-        if new_password and self.user.check_password(new_password):
-            raise forms.ValidationError(
-                "A nova senha deve ser diferente da senha inicial."
+    def clean(self):
+        cleaned_data = super().clean()
+        new_password = cleaned_data.get("new_password2")
+        if (
+            new_password
+            and not self.has_error("new_password2")
+            and self.user.check_password(new_password)
+        ):
+            self.add_error(
+                "new_password2",
+                "A nova senha deve ser diferente da senha inicial.",
             )
-        return new_password
+        return cleaned_data
 
 
 class CustomUserCreationForm(UserCreationForm):
