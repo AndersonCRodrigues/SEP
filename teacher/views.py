@@ -692,7 +692,7 @@ class EncaminharView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
                 raise PermissionDenied("Este aluno não está sob sua orientação.")
 
         try:
-            self.refer(patient, students, area)
+            self.refer(patient, students, area, assigned_by=user)
         except ValidationError as erro:
             messages.error(request, erro.messages[0])
             return redirect("teacher:encaminhar", pk=patient.pk)
@@ -749,9 +749,11 @@ class EncaminharView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
 
     @staticmethod
     @transaction.atomic
-    def refer(patient, students, area):
+    def refer(patient, students, area, assigned_by=None):
         for student in students:
-            CaseAssignment.objects.assign(student, patient, acting_area=area)
+            CaseAssignment.objects.assign(
+                student, patient, acting_area=area, assigned_by=assigned_by
+            )
 
     @staticmethod
     def recent(user):
