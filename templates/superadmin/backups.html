@@ -28,7 +28,7 @@
   <div class="mobile-content mobile-column">
     {% if rows %}
       {% for row in rows %}
-        {% include "components/mobile_row.html" with variant="white" name=row.backup.escopo when=row.backup.event_at|date:"d/m/Y H:i"|default:"Data desconhecida" label=row.label level=row.level %}
+        {% include "components/mobile_row.html" with variant="white" name=row.backup.summary when=row.backup.event_at|date:"d/m/Y H:i"|default:"Data desconhecida" label=row.label level=row.level %}
       {% endfor %}
     {% else %}
       <p class="mobile-empty">Nenhum backup registrado.</p>
@@ -62,7 +62,8 @@
   <div class="list-panel-container">
     {% for row in rows %}
     <div class="list-panel-row backup-grid hover-lift">
-      <div>{{ row.backup.event_at|date:"d/m/Y H:i"|default:"Data desconhecida" }}</div>      <div>{{ row.backup.escopo }}</div>
+      <div>{{ row.backup.event_at|date:"d/m/Y H:i"|default:"Data desconhecida" }}</div>
+      <div>{{ row.backup.summary }}</div>
       <div>{{ row.backup.tamanho|default:"—" }}</div>
       <div class="text-end">
         {% include "components/badge_situacao.html" with label=row.label level=row.level %}
