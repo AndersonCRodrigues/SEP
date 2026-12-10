@@ -10,6 +10,11 @@ from datetime import time
 
 
 class AlunoCreationForm(UserCreationForm):
+    # A senha inicial individual e gerada automaticamente na view e
+    # obrigatoriamente trocada pelo aluno no primeiro acesso.
+    password1 = None
+    password2 = None
+
     periodo = forms.CharField(
         label="Período (AAAA.1 ou AAAA.2)",
         max_length=6,
@@ -73,8 +78,9 @@ class AlunoCreationForm(UserCreationForm):
         return cleaned_data
 
     def save(self, commit=True):
-        aluno = super().save(commit=False)
+        aluno = forms.ModelForm.save(self, commit=False)
         aluno.role = CustomUser.Role.ALUNO
+        aluno.must_change_password = True
         # O periodo e do vinculo com o professor: quem grava e o signal de
         # Student, que le _advising_term ao abrir a orientacao.
         periodo = self.cleaned_data.get("periodo")

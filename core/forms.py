@@ -1,5 +1,9 @@
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordChangeForm,
+    UserCreationForm,
+)
 
 from areas.models import AreaActing
 from patient.models import Patient
@@ -30,6 +34,22 @@ PERSONAL_FIELDS = (
 
 class LoginEmailOuMatriculaForm(AuthenticationForm):
     username = forms.CharField(label="Email ou Matrícula (Paciente: CPF)")
+
+
+class ForcePasswordChangeForm(PasswordChangeForm):
+    def clean(self):
+        cleaned_data = super().clean()
+        new_password = cleaned_data.get("new_password2")
+        if (
+            new_password
+            and not self.has_error("new_password2")
+            and self.user.check_password(new_password)
+        ):
+            self.add_error(
+                "new_password2",
+                "A nova senha deve ser diferente da senha inicial.",
+            )
+        return cleaned_data
 
 
 class CustomUserCreationForm(UserCreationForm):

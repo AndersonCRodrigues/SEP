@@ -25,6 +25,24 @@
   {% include "components/mobile_title.html" with title="Usuários cadastrados" %}
 
   <div class="mobile-content">
+    {% if credenciais_iniciais %}
+    <div class="initial-credentials-card initial-credentials-card--mobile" role="status" aria-live="polite">
+      <h2 class="initial-credentials-title">Credencial inicial gerada</h2>
+      <p class="initial-credentials-note">
+        Exibida apenas uma vez. Copie e envie ao aluno — ele será obrigado a trocá-la no primeiro acesso.
+      </p>
+      <p class="initial-credentials-line"><strong>Aluno:</strong> {{ credenciais_iniciais.name }}</p>
+      <p class="initial-credentials-line"><strong>E-mail:</strong> {{ credenciais_iniciais.email }}</p>
+      {% if credenciais_iniciais.matricula %}
+      <p class="initial-credentials-line"><strong>Matrícula:</strong> {{ credenciais_iniciais.matricula }}</p>
+      {% endif %}
+      <div class="initial-credentials-secret-row">
+        <span><strong>Senha inicial:</strong> <code class="initial-credentials-code" data-initial-password>{{ credenciais_iniciais.senha_inicial }}</code></span>
+        <button type="button" class="btn-acao initial-credentials-copy" data-copy-password>Copiar senha</button>
+      </div>
+    </div>
+    {% endif %}
+
     {% for usuario in usuarios_listados %}
     {% include "components/mobile_row.html" with variant="white" name=usuario.get_full_name label=usuario.get_role_display %}
     {% empty %}
@@ -52,6 +70,26 @@
   </span>
 </div>
 
+{% if credenciais_iniciais %}
+<section class="initial-credentials-card" role="status" aria-live="polite">
+  <h2 class="initial-credentials-title">Aluno cadastrado — credencial inicial de primeiro acesso</h2>
+  <p class="initial-credentials-note">
+    Esta senha é exibida apenas uma vez. Copie e envie ao aluno por um canal seguro — no primeiro login ele será obrigado a definir uma nova senha.
+  </p>
+  <div class="initial-credentials-grid">
+    <p class="initial-credentials-line"><strong>Aluno:</strong> {{ credenciais_iniciais.name }}</p>
+    <p class="initial-credentials-line"><strong>E-mail:</strong> {{ credenciais_iniciais.email }}</p>
+    {% if credenciais_iniciais.matricula %}
+    <p class="initial-credentials-line"><strong>Matrícula:</strong> {{ credenciais_iniciais.matricula }}</p>
+    {% endif %}
+  </div>
+  <div class="initial-credentials-secret-row">
+    <span><strong>Senha inicial:</strong> <code class="initial-credentials-code" data-initial-password>{{ credenciais_iniciais.senha_inicial }}</code></span>
+    <button type="button" class="btn-acao initial-credentials-copy" data-copy-password>Copiar senha</button>
+  </div>
+</section>
+{% endif %}
+
 {% if usuarios_listados %}
 <div class="list-panel">
   <div class="list-panel-header user-grid">
@@ -74,4 +112,43 @@
 {% include "components/empty_state.html" with message="Nenhum usuário cadastrado." %}
 {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% if credenciais_iniciais %}
+<script>
+  (function () {
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text);
+      }
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      document.body.removeChild(area);
+      return Promise.resolve();
+    }
+
+    document.querySelectorAll("[data-copy-password]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var card = btn.closest(".initial-credentials-card");
+        var code = card && card.querySelector("[data-initial-password]");
+        if (!code) return;
+        var original = btn.textContent;
+        copyText(code.textContent.trim()).then(function () {
+          btn.textContent = "Copiado!";
+          setTimeout(function () {
+            btn.textContent = original;
+          }, 2000);
+        });
+      });
+    });
+  })();
+</script>
+{% endif %}
 {% endblock %}
