@@ -95,3 +95,4 @@ class Command(BaseCommand):
                 status=BackupRecord.Status.AGENDADO,
                 agendado_para=now + timedelta(days=1),
             )
+            self.stdout.write(self.style.SUCCESS("3 registro(s) de backup criado(s)."))
