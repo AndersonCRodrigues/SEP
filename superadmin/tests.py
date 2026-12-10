@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -48,6 +49,15 @@ def make_server(**fields):
     return ServerStatus(**{**data, **fields})
 
 
+def make_legacy(backups):
+    backups.update(
+        executado_em=None,
+        agendado_para=None,
+        created_at=None,
+        date_unknown=True,
+    )
+
+
 class BackupStatusMapTests(SimpleTestCase):
     def test_expected_table_covers_every_status(self):
         self.assertEqual(set(EXPECTED), set(BackupRecord.Status))
@@ -65,8 +75,12 @@ class BackupStatusScreensTests(TestCase):
         when = timezone.now() + timedelta(minutes=5)
         for index, status in enumerate(BackupRecord.Status, start=1):
             BackupRecord.objects.create(
-                escopo=f"Escopo {index}", status=status, executado_em=when
+                escopo=f"Escopo {index}",
+                status=status,
+                executado_em=when,
+                agendado_para=when,
             )
+        SecurityLog.objects.all().delete()
 
     @staticmethod
     def backup_activities(response):
@@ -247,12 +261,11 @@ class HomeRecentActivitiesTests(TestCase):
             BackupRecord(
                 escopo=f"backup {minutes}",
                 status=BackupRecord.Status.CONCLUIDO,
-                executado_em=None
-                if minutes is None
-                else self.now - timedelta(minutes=minutes),
+                executado_em=self.now - timedelta(minutes=minutes or 0),
             )
             for minutes in minutes_ago
         )
+        make_legacy(BackupRecord.objects.filter(escopo="backup None"))
 
     def activities(self):
         return self.client.get(reverse("superadmin:home")).context["activities"]
@@ -298,3 +311,124 @@ class HomeRecentActivitiesTests(TestCase):
         self.make_backups(None, None, None, None, None, None, self.TEN_DAYS)
         activities = self.activities()
         self.assertIsNotNone(activities[0]["when"])
+
+
+class BackupDateRulesTests(TestCase):
+    Status = BackupRecord.Status
+    CASES = (
+        (Status.CONCLUIDO, (), False),
+        (Status.CONCLUIDO, ("agendado_para",), False),
+        (Status.CONCLUIDO, ("executado_em",), True),
+        (Status.AGENDADO, (), False),
+        (Status.AGENDADO, ("executado_em",), False),
+        (Status.AGENDADO, ("agendado_para",), True),
+        (Status.FALHOU, (), False),
+        (Status.FALHOU, ("executado_em",), True),
+        (Status.FALHOU, ("agendado_para",), True),
+    )
+
+    @staticmethod
+    def make_backup(status, filled=(), **extra):
+        dates = {field: timezone.now() for field in filled}
+        return BackupRecord(escopo="Banco", status=status, **dates, **extra)
+
+    def test_full_clean_requires_the_date_of_each_status(self):
+        for status, filled, accepted in self.CASES:
+            with self.subTest(status=status, filled=filled):
+                backup = self.make_backup(status, filled)
+                if accepted:
+                    backup.full_clean()
+                    continue
+                with self.assertRaises(ValidationError):
+                    backup.full_clean()
+
+    def assert_write(self, write, accepted):
+        if accepted:
+            write()
+            return
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            write()
+
+    def test_database_enforces_the_rule_on_save_and_bulk_create(self):
+        for status, filled, accepted in self.CASES:
+            with self.subTest(status=status, filled=filled, path="save"):
+                backup = self.make_backup(status, filled)
+                self.assert_write(backup.save, accepted)
+            with self.subTest(status=status, filled=filled, path="bulk_create"):
+                batch = [self.make_backup(status, filled)]
+                self.assert_write(
+                    partial(BackupRecord.objects.bulk_create, batch), accepted
+                )
+
+    def test_update_cannot_remove_the_required_date(self):
+        self.make_backup(self.Status.CONCLUIDO, ("executado_em",)).save()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BackupRecord.objects.update(executado_em=None)
+
+    def test_legacy_without_date_stays_visible_and_last(self):
+        login_superadmin(self.client)
+        SecurityLog.objects.all().delete()
+        self.make_backup(self.Status.CONCLUIDO, ("executado_em",)).save()
+        make_legacy(BackupRecord.objects.all())
+        for status, filled in (
+            (self.Status.CONCLUIDO, ("executado_em",)),
+            (self.Status.AGENDADO, ("agendado_para",)),
+            (self.Status.FALHOU, ("executado_em",)),
+        ):
+            self.make_backup(status, filled).save()
+        SecurityLog.objects.all().delete()
+
+        page = self.client.get(reverse("superadmin:backups"))
+        self.assertEqual(len(page.context["rows"]), 4)
+        self.assertTrue(page.context["rows"][-1]["backup"].date_unknown)
+        self.assertContains(page, "Data desconhecida", count=2)
+
+        home = self.client.get(reverse("superadmin:home"))
+        backups = [a for a in home.context["activities"] if a["kind"] == "backup"]
+        self.assertEqual(len(backups), 4)
+        self.assertIsNone(backups[-1]["when"])
+        self.assertIn("data desconhecida", backups[-1]["detail"])
+
+    def test_new_record_cannot_use_the_legacy_marker(self):
+        for status in self.Status:
+            with self.subTest(status=status):
+                backup = self.make_backup(status, date_unknown=True)
+                with self.assertRaises(ValidationError):
+                    backup.full_clean()
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    backup.save()
+
+    def test_failure_shows_where_it_happened(self):
+        login_superadmin(self.client)
+        cases = {
+            ("executado_em",): "Banco — falha na execução",
+            ("executado_em", "agendado_para"): "Banco — falha na execução",
+            ("agendado_para",): "Banco — falha no agendamento",
+        }
+        for filled, expected in cases.items():
+            with self.subTest(filled=filled):
+                BackupRecord.objects.all().delete()
+                self.make_backup(self.Status.FALHOU, filled).save()
+                SecurityLog.objects.all().delete()
+                page = self.client.get(reverse("superadmin:backups"))
+                self.assertContains(page, expected, count=2)
+                home = self.client.get(reverse("superadmin:home"))
+                self.assertContains(home, expected, count=2)
+
+    def test_future_schedule_does_not_stay_on_top_of_home(self):
+        login_superadmin(self.client)
+        for status in (self.Status.AGENDADO, self.Status.FALHOU):
+            with self.subTest(status=status):
+                BackupRecord.objects.all().delete()
+                BackupRecord.objects.create(
+                    escopo="Banco",
+                    status=status,
+                    agendado_para=timezone.now() + timedelta(days=5),
+                )
+                SecurityLog.objects.all().delete()
+                url = reverse("superadmin:home")
+                first = self.client.get(url).context["activities"][0]
+                self.assertEqual(first["kind"], "backup")
+                SecurityLog.objects.create(action=SecurityLog.Action.LOGIN)
+                kinds = [a["kind"] for a in self.client.get(url).context["activities"]]
+                self.assertEqual(kinds, ["security", "backup"])
