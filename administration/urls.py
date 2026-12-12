@@ -45,4 +45,9 @@ urlpatterns = [
         views.AnswerRequestView.as_view(),
         name="responder_solicitacoes",
     ),
+    path(
+        "horas/<int:pk>",
+        views.RegisterHours.as_view(),
+        name="horas",
+    ),
 ]
