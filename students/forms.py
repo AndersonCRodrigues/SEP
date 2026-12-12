@@ -2,10 +2,10 @@ from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from core.models import CustomUser
 
-from .models import TERM_VALIDATOR, Student
+from .models import TERM_VALIDATOR, Student,StudentActivity
 
 
-from scheduling.models import AppointmentRequestStudent, RoomBooking, Room
+from scheduling.models import AppointmentRequestStudent, RoomBooking, Room,Appointment
 from datetime import time
 
 
@@ -176,3 +176,8 @@ class AppointmentRequestForm(forms.ModelForm):
     def save_for(self, student):
         self.instance.student = student
         return self.save()
+
+
+
+
+        
