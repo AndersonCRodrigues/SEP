@@ -172,6 +172,22 @@ class Appointment(BusinessRulesMixin, models.Model):
         if days_left <= self.CONFIRMATION_DAYS:
             return self.PresenceStatus.AWAITING
         return self.PresenceStatus.SCHEDULED
+    
+    
+    def register_hours(self,user,status):
+        if user.role != Role.ADMINISTRATIVO:
+            raise ValidationError(
+                "Apenas o Administrativo pode registrar as horas."
+                        )
+        elif status not in [self.Status.CANCELLED,self.Status.PATIENT_NO_SHOW,self.Status.STUDENT_NO_SHOW,self.Status.ATTENDED]:
+            raise ValidationError(
+                            "Status atual impossibilita o registro de horas"
+                                    )
+        elif status == self.Status.ATTENDED and self.scheduled_at > timezone.now():
+            raise ValidationError("Não é possível concluir um atendimento que ainda não aconteceu.")
+        self.status=status
+        self.save()
+        
 
     def can_confirm_presence(self, user):
         if "confirmed_at" not in self.editable_fields_for(user):
