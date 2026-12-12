@@ -15,6 +15,7 @@ Role = CustomUser.Role
 
 class StudentActivity(AdviseeRecord):
     PARTICIPATION_HOURS = Decimal("1.00")
+    HOURS_WORKED= Decimal("1.00")
 
     class Category(models.TextChoices):
         PARTICIPATION = "PA", "Participação"
@@ -45,6 +46,15 @@ class StudentActivity(AdviseeRecord):
         max_digits=4,
         decimal_places=2,
         verbose_name="Horas trabalhadas",
+    )
+    
+    original_hours = models.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        verbose_name="Horas originais",
+        null=True,
+        blank=True,
+        editable=False
     )
 
     notes = models.TextField(blank=True, verbose_name="Observação")
