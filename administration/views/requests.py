@@ -1,10 +1,11 @@
-from scheduling.models import AppointmentRequestStudent
+from scheduling.models import AppointmentRequestStudent,Appointment
 from .access import AdministrativeOnly
 from django.views.generic.list import ListView
 from django.views import View
 from django.shortcuts import get_object_or_404, redirect
 from django.core.exceptions import ValidationError
 from django.contrib import messages
+
 
 
 class RequestsView(AdministrativeOnly, ListView):
@@ -31,3 +32,17 @@ class AnswerRequestView(AdministrativeOnly, View):
             except ValidationError as error:
                 messages.error(request, error.messages[0])
         return redirect("administration:solicitacoes")
+    
+    
+class RegisterHours(AdministrativeOnly,View):
+    def post(self,request,pk):
+        order=get_object_or_404(Appointment,pk=pk)        
+        status=request.POST.get("horas_situacao")
+        try:
+            order.register_hours(request.user,status)
+            messages.success(request, "Horas registrada.")
+        except ValidationError as error:
+                        messages.error(request, error.messages[0])
+        return redirect("administration:agenda")
+        
+        
