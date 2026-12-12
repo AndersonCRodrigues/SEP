@@ -15,7 +15,7 @@ from core.validators import validate_letters, validate_phone
 from documents.models import AttendanceCertificate
 from patient.models import Patient
 from scheduling.models import Appointment
-from students.models import Student
+from students.models import Student,StudentActivity
 from utils.masking import mask_cpf
 
 PATIENT = "patient"
@@ -589,3 +589,4 @@ class OccupationForm(RegistrationStepForm):
         required=False,
         widget=forms.TextInput(attrs={"placeholder": "Ex: Autônomo"}),
     )
+
