@@ -148,6 +148,15 @@
         });
       });
     });
+
+    window.addEventListener("pagehide", function () {
+      document.querySelectorAll("[data-initial-password]").forEach(function (el) {
+        el.textContent = "";
+      });
+      document.querySelectorAll(".initial-credentials-card").forEach(function (card) {
+        card.remove();
+      });
+    });
   })();
 </script>
 {% endif %}

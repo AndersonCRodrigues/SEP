@@ -79,17 +79,17 @@ def cadastrar_aluno(request):
             except DatabaseError:
                 form.add_error(None, RETRY_MESSAGE)
             else:
-                send_temporary_password_email(
-                    user,
-                    senha_inicial,
-                    usuario_responsavel=request.user,
-                )
                 request.session[INITIAL_CREDENTIALS_SESSION_KEY] = {
                     "name": user.get_full_name(),
                     "email": user.email,
                     "matricula": user.matricula,
                     "senha_inicial": senha_inicial,
                 }
+                send_temporary_password_email(
+                    user,
+                    senha_inicial,
+                    usuario_responsavel=request.user,
+                )
                 messages.success(request, "Aluno cadastrado com sucesso!")
                 return redirect("supervisor:painel")
     else:

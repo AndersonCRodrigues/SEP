@@ -47,6 +47,13 @@ class PainelSupervisorView(GroupRequiredMixin, ListView):
         )
         return context
 
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("credenciais_iniciais"):
+            response["Cache-Control"] = "no-store, private"
+            response["Pragma"] = "no-cache"
+        return response
+
 
 class PerfilSupervisorView(GroupRequiredMixin, UpdateView):
     required_group = "Supervisor"
