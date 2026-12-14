@@ -6,6 +6,7 @@ from django.views.generic import TemplateView
 
 from patient.models import ProgressNote
 from triage.models import TriageFeedback
+from utils.masking import student_patient_label
 
 from ..models import FeedbackRead
 from .access import StudentOnly
@@ -74,7 +75,9 @@ class StudentFeedbacksView(StudentOnly, TemplateView):
         reads = FeedbackRead.triage_reads_for(user, [item.pk for item in items])
         return [
             {
-                "subject": f"Triagem - {feedback.triage.patient.get_full_name()}",
+                "subject": (
+                    f"Triagem - {student_patient_label(feedback.triage.patient)}"
+                ),
                 "author": author_name(feedback.author),
                 "moment": feedback.created_at,
                 "changed": feedback.updated_at,
@@ -93,7 +96,7 @@ class StudentFeedbacksView(StudentOnly, TemplateView):
         reads = FeedbackRead.note_reads_for(user, [note.pk for note in notes])
         return [
             {
-                "subject": f"Prontuário - {note.patient.get_full_name()}",
+                "subject": f"Prontuário - {student_patient_label(note.patient)}",
                 "author": author_name(note.confirmed_by),
                 "moment": note.confirmed_at,
                 "changed": note.updated_at,

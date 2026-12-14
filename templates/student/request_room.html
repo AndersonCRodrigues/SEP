@@ -1,0 +1,112 @@
+{% extends "student/base_student.html" %}
+{% load static %}
+
+{% block title %}Solicitar novo horário{% endblock %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'core/css/patient_home.css' %}">
+<link rel="stylesheet" href="{% static 'core/css/patient_banner.css' %}">
+<link rel="stylesheet" href="{% static 'core/css/patient_triage_detail.css' %}">
+<link rel="stylesheet" href="{% static 'core/css/components/mobile_cards.css' %}">
+<link rel="stylesheet" href="{% static 'core/css/form_cadastro.css' %}">
+{% endblock %}
+
+{% block content %}
+
+<!-- ══════════════════════════════════════
+     MOBILE
+     ══════════════════════════════════════ -->
+<div class="mobile-page">
+  <div class="mobile-maroon-bg">
+    {% url 'students:painel' as back_url %}
+    {% include "components/mobile_header.html" %}
+  </div>
+
+  {% include "components/mobile_title.html" with title="Solicitar horário" %}
+
+  <div class="mobile-content">
+    {% if request_error %}
+    <p class="mobile-empty">{{ request_error }}</p>
+
+    {% elif pending_request %}
+    <div class="mobile-notice mobile-column" role="status">
+      Você já pediu um horário para {{ pending_request.preferred_date|date:"d/m/Y" }}
+      ({{ pending_request.get_preferred_period_display }}). Aguarde a resposta do
+      Administrativo para pedir outro.
+    </div>
+
+    {% else %}
+    <p class="mobile-success-text">
+      Escolha a data e o período de sua preferência. O Administrativo responde a
+      sua solicitação.
+    </p>
+
+    <form class="mobile-form mobile-column" method="post" novalidate>
+      {% csrf_token %}
+      {{ form.as_p }}
+
+      <div class="mobile-actions">
+        <button type="submit" class="mobile-button">Enviar solicitação</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+
+  {% include "components/mobile_footer.html" %}
+</div>
+
+<!-- ══════════════════════════════════════
+     DESKTOP
+     ══════════════════════════════════════ -->
+<div class="desktop-page">
+  <div class="page-banner-container">
+    <h1 class="page-banner">Solicitar horário para agendamento</h1>
+  </div>
+
+  {% if request_error %}
+  {% include "components/error_state.html" with message=request_error retry_url=request.path %}
+
+  {% elif pending_request %}
+  <div class="figma-form-container">
+    <div class="figma-error-alert" role="status">
+      Você já pediu um horário para {{ pending_request.get_chosen_day_display }},
+      às {{ pending_request.chosen_time|time:"H:i" }}. Aguarde a resposta do
+      Administrativo para pedir outro.
+    </div>
+  </div>
+  {% else %}
+  <p class="section-subtitle text-center">
+    Escolha o dia e o horário de sua preferência. O Administrativo vai responder
+    sua solicitação.
+  </p>
+  <div class="figma-form-container">
+    <form class="figma-custom-form" method="get">
+      <label for="filtro-dia">Selecione um dia da semana</label>
+      <select name="day" id="filtro-dia">
+        <option value="0" {% if request.GET.day == "0" %}selected{% endif %}>Segunda-feira</option>
+        <option value="1" {% if request.GET.day == "1" %}selected{% endif %}>Terça-feira</option>
+        <option value="2" {% if request.GET.day == "2" %}selected{% endif %}>Quarta-feira</option>
+        <option value="3" {% if request.GET.day == "3" %}selected{% endif %}>Quinta-feira</option>
+        <option value="4" {% if request.GET.day == "4" %}selected{% endif %}>Sexta-feira</option>
+        <option value="5" {% if request.GET.day == "5" %}selected{% endif %}>Sábado</option>
+      </select>
+      <div class="figma-actions-center">
+        <button type="submit" class="btn-submit-figma">Filtrar</button>
+      </div>
+    </form>
+  </div>
+  <div class="figma-form-container">
+    <form class="figma-custom-form" method="post" novalidate>
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="figma-actions-center">
+        <button type="submit" class="btn-submit-figma">Enviar solicitação</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+  <div class="back-link-container">
+    <a class="back-link" href="{% url 'students:home' %}">Voltar para meus agendamentos</a>
+  </div>
+</div>
+{% endblock %}

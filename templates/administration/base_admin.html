@@ -44,6 +44,8 @@
             class="{% if current == 'declaracoes' %}active{% endif %}">Declarações</a></li>
         <li><a href="{% url 'administration:atestados' %}"
             class="{% if current == 'atestados' %}active{% endif %}">Atestados</a></li>
+        <li><a href="{% url 'administration:solicitacoes' %}"
+            class="{% if current == 'solicitacoes' %}active{% endif %}">Solicitações</a></li>
       </ul>
     </nav>
     {% endwith %}
