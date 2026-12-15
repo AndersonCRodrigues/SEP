@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models,transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -183,12 +183,16 @@ class Appointment(BusinessRulesMixin, models.Model):
             self.Status.ATTENDED,
         ]:
             raise ValidationError("Status atual impossibilita o registro de horas")
-        elif status == self.Status.ATTENDED and self.scheduled_at > timezone.now():
-            raise ValidationError(
-                "Não é possível concluir um atendimento que ainda não aconteceu."
-            )
-        self.status = status
-        self.save()
+        with transaction.atomic():
+            current_state=Appointment.objects.select_for_update().get(pk=self.pk)
+            if status != current_state.Status.CANCELLED and current_state.scheduled_at > timezone.now():
+                raise ValidationError(
+                                "Só é possível cancelar um agendamento futuro"
+                            )
+            current_state.status=status
+            current_state.save(update_fields=["status"])
+            self.status=status
+        
 
     def can_confirm_presence(self, user):
         if "confirmed_at" not in self.editable_fields_for(user):
