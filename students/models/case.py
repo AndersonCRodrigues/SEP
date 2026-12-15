@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import Q, UniqueConstraint
@@ -20,14 +21,19 @@ class CaseAssignmentQuerySet(AdviseeScopedQuerySet):
 
 class CaseAssignmentManager(models.Manager.from_queryset(CaseAssignmentQuerySet)):
     @transaction.atomic
-    def assign(self, student, patient, acting_area=None):
+    def assign(self, student, patient, acting_area=None, assigned_by=None):
         area = acting_area or student.default_acting_area
         if area is None:
             raise ValidationError(
                 {"acting_area": "Escolha a área: o orientador atua em mais de uma."}
             )
 
-        caso = self.model(student=student, patient=patient, acting_area=area)
+        caso = self.model(
+            student=student,
+            patient=patient,
+            acting_area=area,
+            assigned_by=assigned_by,
+        )
         caso.save()
         patient.advance_to(patient.FlowStatus.IN_TREATMENT)
         return caso
@@ -62,6 +68,15 @@ class CaseAssignment(BusinessRulesMixin, models.Model):
         on_delete=models.PROTECT,
         related_name="case_assignments",
         verbose_name="Área de atuação",
+    )
+
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="assigned_cases",
+        verbose_name="Encaminhado por",
     )
 
     start_date = models.DateField(auto_now_add=True, verbose_name="Data de início")

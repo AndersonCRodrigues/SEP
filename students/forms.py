@@ -1,9 +1,12 @@
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
-
 from core.models import CustomUser
 
 from .models import TERM_VALIDATOR, Student
+
+
+from scheduling.models import AppointmentRequestStudent, RoomBooking, Room
+from datetime import time
 
 
 class AlunoCreationForm(UserCreationForm):
@@ -86,3 +89,90 @@ class AlunoCreationForm(UserCreationForm):
         if not matricula:
             raise forms.ValidationError("Matrícula é obrigatória.")
         return matricula
+
+
+class AppointmentRequestForm(forms.ModelForm):
+    NOTES_LIMIT = 500
+    hour_rooms = {
+        RoomBooking.Weekday.FRIDAY: [
+            time(8),
+            time(10),
+            time(12),
+            time(14),
+            time(16),
+            time(18),
+        ],
+        RoomBooking.Weekday.MONDAY: [time(9), time(11), time(13), time(15), time(17)],
+        RoomBooking.Weekday.SATURDAY: [
+            time(7),
+            time(9),
+            time(10),
+            time(12),
+            time(13),
+            time(14),
+        ],
+        RoomBooking.Weekday.THURSDAY: [
+            time(6),
+            time(10),
+            time(15),
+            time(16),
+            time(17),
+            time(17),
+        ],
+        RoomBooking.Weekday.TUESDAY: [
+            time(8),
+            time(9),
+            time(10),
+            time(11),
+            time(12),
+            time(13),
+        ],
+        RoomBooking.Weekday.WEDNESDAY: [
+            time(8),
+            time(10),
+            time(12),
+            time(14),
+            time(16),
+            time(17),
+        ],
+    }
+
+    notes = forms.CharField(
+        label="Observações (opcional)",
+        required=False,
+        max_length=NOTES_LIMIT,
+        widget=forms.Textarea(attrs={"rows": 4, "maxlength": NOTES_LIMIT}),
+        error_messages={
+            "max_length": "Use no máximo %(limit_value)d caracteres.",
+        },
+    )
+
+    class Meta:
+        model = AppointmentRequestStudent
+        fields = ("chosen_day", "chosen_time", "notes", "student_room")
+        widgets = {
+            "chosen_day": forms.RadioSelect,
+        }
+        error_messages = {
+            "chosen_day": {
+                "required": "Escolha um dia das opções abaixo.",
+                "invalid_choice": "Escolha um período da lista.",
+            },
+        }
+
+    def __init__(self, *args, **kwargs):
+        day = kwargs.pop("day", None)
+        super().__init__(*args, **kwargs)
+        if day and day.isdigit():
+            num_day = int(day)
+            day_list = self.hour_rooms.get(num_day, [])
+            choices = [
+                (hour.strftime("%H:%M"), hour.strftime("%H:%M")) for hour in day_list
+            ]
+            self.fields["chosen_time"].widget = forms.Select(choices=choices)
+            self.fields["chosen_day"].initial = num_day
+        self.fields["student_room"].queryset = Room.objects.usable()
+
+    def save_for(self, student):
+        self.instance.student = student
+        return self.save()

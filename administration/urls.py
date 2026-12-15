@@ -7,6 +7,7 @@ app_name = "administration"
 urlpatterns = [
     path("", views.AdministrativeHomeView.as_view(), name="home"),
     path("painel/", views.PainelAdministracaoView.as_view(), name="painel"),
+    path("solicitacoes/", views.RequestsView.as_view(), name="solicitacoes"),
     path("cadastrar/", views.cadastrar_administrativo, name="cadastrar"),
     path("perfil/", views.PerfilAdministrativoView.as_view(), name="perfil"),
     path(
@@ -38,5 +39,10 @@ urlpatterns = [
         "pacientes/<int:pk>/primeiro-acesso/reenviar/",
         views.PatientFirstAccessReissueView.as_view(),
         name="reenviar_primeiro_acesso",
+    ),
+    path(
+        "solicitacoes/<int:pk>/responder/",
+        views.AnswerRequestView.as_view(),
+        name="responder_solicitacoes",
     ),
 ]
