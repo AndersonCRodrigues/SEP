@@ -132,8 +132,9 @@
         <form method="post" action="{% url 'administration:horas' event.appointment.pk %}">
           {% csrf_token %}
           <label for="result-{{ event.appointment.pk }}">Resultado</label>
-          <select id="result-{{ event.appointment.pk }}" name="horas_situacao">
-            
+          <select  id="result-{{ event.appointment.pk }}" name="horas_situacao" required>
+
+            <option value="" disabled {% if event.appointment.status == event.appointment.Status.SCHEDULED %}selected{% endif %}>Selecione...</option>
             {% for value, label in statuses %}
               {% if value != event.appointment.Status.SCHEDULED %}
              <option value="{{ value }}" {% if value == event.appointment.status %}selected{% endif %}>{{ label }}</option>
