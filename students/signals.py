@@ -1,5 +1,3 @@
-
-
 from django.db import transaction
 from django.db.models import Count
 from django.db.models.signals import post_save, pre_save
@@ -36,7 +34,7 @@ def sync_student_activity(sender, instance, **kwargs):
 
     devidas = {Category.PARTICIPATION: StudentActivity.PARTICIPATION_HOURS}
     if instance.status == sender.Status.ATTENDED:
-        devidas[Category.EXECUTION] =StudentActivity.HOURS_WORKED
+        devidas[Category.EXECUTION] = StudentActivity.HOURS_WORKED
 
     comum = {
         "student_id": instance.assigned_student_id,
@@ -49,24 +47,27 @@ def sync_student_activity(sender, instance, **kwargs):
         StudentActivity.objects.filter(appointment=instance).exclude(
             category__in=devidas
         ).delete()
-        
-        existentes = {linha.category: linha for linha in StudentActivity.objects.select_for_update().filter(appointment=instance)}
 
-        
+        existentes = {
+            linha.category: linha
+            for linha in StudentActivity.objects.select_for_update().filter(
+                appointment=instance
+            )
+        }
+
         for categoria, horas in devidas.items():
-            atual=existentes.get(categoria)
-            defaults={**comum, "hours_worked": horas}
-                                
-            if atual!=None and atual.hours_worked!= horas and atual.original_hours==None:
+            atual = existentes.get(categoria)
+            defaults = {**comum, "hours_worked": horas}
+
+            if (
+                atual is not None
+                and atual.hours_worked != horas
+                and atual.original_hours is None
+            ):
                 defaults["original_hours"] = atual.hours_worked
             StudentActivity.objects.update_or_create(
-                    appointment=instance,
-                    category=categoria,
-                    defaults=defaults
-                    
-                
+                appointment=instance, category=categoria, defaults=defaults
             )
-        
 
 
 @receiver(pre_save, sender=Student)
