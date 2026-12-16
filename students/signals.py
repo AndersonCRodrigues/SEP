@@ -1,9 +1,9 @@
 from django.db import transaction
 from django.db.models import Count
-from django.db.models.signals import post_save, pre_save
+from django.db.models.signals import post_save, pre_save, post_delete
 from django.dispatch import receiver
 from django.utils import timezone
-
+from django.apps import apps
 from core.models import CustomUser
 
 from .models import Advising, CaseAssignment, Student, StudentActivity, current_term
@@ -16,59 +16,120 @@ ACTIVITY_TYPE_BY_APPOINTMENT_KIND = {
 LINKED_FIELDS = ("current_advisor_id",)
 
 
-@receiver(post_save, sender="scheduling.Appointment")
-def sync_student_activity(sender, instance, **kwargs):
-    Category = StudentActivity.Category
-
-    compareceu = instance.status in (
-        sender.Status.ATTENDED,
-        sender.Status.PATIENT_NO_SHOW,
-    )
-    responsavel_id = instance.teacher_id or getattr(
+@receiver([post_save, post_delete], sender="scheduling.Appointment")
+def sync_student_activity(sender, instance, signal, **kwargs):
+    day = timezone.localtime(instance.scheduled_at).date()
+    student_id = instance.assigned_student_id
+    responsible_id = instance.teacher_id or getattr(
         instance.assigned_student, "current_advisor_id", None
     )
 
-    if not (compareceu and instance.assigned_student_id and responsavel_id):
-        StudentActivity.objects.filter(appointment=instance).delete()
+    with transaction.atomic():
+        own_rows = StudentActivity.objects.filter(appointment_id=instance.pk)
+        previous_days = set(own_rows.values_list("student_id", "date"))
+        execution = own_rows.filter(category=StudentActivity.Category.EXECUTION)
+
+        attended = (
+            signal is post_save
+            and instance.status == sender.Status.ATTENDED
+            and student_id
+            and responsible_id
+        )
+        if attended:
+            current = execution.first()
+            defaults = {
+                "student_id": student_id,
+                "date": day,
+                "activity_type": ACTIVITY_TYPE_BY_APPOINTMENT_KIND[instance.kind],
+                "responsible_supervisor_id": responsible_id,
+                "hours_worked": StudentActivity.HOURS_WORKED,
+            }
+            if (
+                current is not None
+                and current.hours_worked != StudentActivity.HOURS_WORKED
+                and current.original_hours is None
+            ):
+                defaults["original_hours"] = current.hours_worked
+            StudentActivity.objects.update_or_create(
+                appointment=instance,
+                category=StudentActivity.Category.EXECUTION,
+                defaults=defaults,
+            )
+        else:
+            execution.delete()
+
+        # dias antigos primeiro (remarcação ou troca de aluno)
+        for old_student_id, old_day in previous_days - {(student_id, day)}:
+            sync_daily_participation(old_student_id, old_day)
+        if student_id:
+            sync_daily_participation(student_id, day)
+
+@transaction.atomic
+def sync_daily_participation(student_id, day):
+    student = Student.objects.select_for_update().filter(pk=student_id).first()
+    if student is None:
         return
 
-    devidas = {Category.PARTICIPATION: StudentActivity.PARTICIPATION_HOURS}
-    if instance.status == sender.Status.ATTENDED:
-        devidas[Category.EXECUTION] = StudentActivity.HOURS_WORKED
+    Appointment = apps.get_model("scheduling", "Appointment")
+    appointments = Appointment.objects.filter(
+        assigned_student_id=student_id,
+        scheduled_at__date=day,
+        status__in=(
+            Appointment.Status.ATTENDED,
+            Appointment.Status.PATIENT_NO_SHOW,
+        ),
+    ).order_by("scheduled_at", "pk")
+    if student.current_advisor_id is None:
+        appointments = appointments.filter(teacher__isnull=False)
+    by_id = {appointment.pk: appointment for appointment in appointments}
 
-    comum = {
-        "student_id": instance.assigned_student_id,
-        "date": timezone.localtime(instance.scheduled_at).date(),
-        "activity_type": ACTIVITY_TYPE_BY_APPOINTMENT_KIND[instance.kind],
-        "responsible_supervisor_id": responsavel_id,
+    rows = list(
+        StudentActivity.objects.select_for_update()
+        .filter(
+            student_id=student_id,
+            date=day,
+            category=StudentActivity.Category.PARTICIPATION,
+            appointment__isnull=False,  # não mexe em lançamento manual
+        )
+        .order_by("pk")
+    )
+
+    keep = None
+    if by_id:
+        keep = next(
+            (row for row in rows if row.appointment_id in by_id),
+            rows[0] if rows else None,
+        )
+    for row in rows:
+        if keep is None or row.pk != keep.pk:
+            row.delete()
+    if not by_id:
+        return
+
+    source = (keep and by_id.get(keep.appointment_id)) or next(iter(by_id.values()))
+    values = {
+        "appointment": source,
+        "student_id": student_id,
+        "date": day,
+        "activity_type": ACTIVITY_TYPE_BY_APPOINTMENT_KIND[source.kind],
+        "responsible_supervisor_id": source.teacher_id or student.current_advisor_id,
+        "hours_worked": StudentActivity.PARTICIPATION_HOURS,
     }
 
-    with transaction.atomic():
-        StudentActivity.objects.filter(appointment=instance).exclude(
-            category__in=devidas
-        ).delete()
+    if keep is None:
+        StudentActivity.objects.create(
+            category=StudentActivity.Category.PARTICIPATION, **values
+        )
+        return
 
-        existentes = {
-            linha.category: linha
-            for linha in StudentActivity.objects.select_for_update().filter(
-                appointment=instance
-            )
-        }
-
-        for categoria, horas in devidas.items():
-            atual = existentes.get(categoria)
-            defaults = {**comum, "hours_worked": horas}
-
-            if (
-                atual is not None
-                and atual.hours_worked != horas
-                and atual.original_hours is None
-            ):
-                defaults["original_hours"] = atual.hours_worked
-            StudentActivity.objects.update_or_create(
-                appointment=instance, category=categoria, defaults=defaults
-            )
-
+    if (
+        keep.hours_worked != StudentActivity.PARTICIPATION_HOURS
+        and keep.original_hours is None
+    ):
+        values["original_hours"] = keep.hours_worked
+    for field, value in values.items():
+        setattr(keep, field, value)
+    keep.save()
 
 @receiver(pre_save, sender=Student)
 def capture_previous_links(sender, instance, **kwargs):
