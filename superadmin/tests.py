@@ -207,8 +207,15 @@ class HomeRecentActivitiesTests(TestCase):
         self.make_logs(1, 2, 3)
         self.make_backups(None)
         activities = self.activities()
-        self.assertEqual([a["kind"] for a in activities][-1], "backup")
-        self.assertIsNone(activities[-1]["when"])
+        self.assertEqual(
+            [(a["kind"], a["when"]) for a in activities],
+            [
+                ("security", self.now - timedelta(minutes=1)),
+                ("security", self.now - timedelta(minutes=2)),
+                ("security", self.now - timedelta(minutes=3)),
+                ("backup", None),
+            ],
+        )
 
     def test_fewer_than_five_candidates_keeps_all_and_undated_last(self):
         self.make_logs(10, 20)
