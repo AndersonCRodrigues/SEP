@@ -10,7 +10,7 @@ from django.utils import timezone
 from core.models import CustomUser
 
 from .models import BackupRecord, ServerStatus
-from .views import BACKUP_LEVELS, BACKUP_TITLES
+from .views import BACKUP_LEVELS, BACKUP_TITLES, SecurityLogView
 from audit.models import SecurityLog
 
 
@@ -184,15 +184,18 @@ class SecurityLogPaginationTests(TestCase):
 
     @staticmethod
     def page_links(response):
+        mobile, desktop = response.content.decode().split('class="desktop-page"', 1)
         return {
-            unescape(href)
-            for href in re.findall(r'href="(\?[^"]*)"', response.content.decode())
+            control: [unescape(href) for href in re.findall(r'href="(\?[^"]*)"', html)]
+            for control, html in (("mobile", mobile), ("desktop", desktop))
         }
 
-    def follow_single_link(self, response):
-        links = self.page_links(response)
-        self.assertEqual(len(links), 1)
-        return self.get(links.pop())
+    def follow_each_control(self, response):
+        followed = {}
+        for control, links in self.page_links(response).items():
+            self.assertEqual(len(links), 1, f"controle {control}: {links}")
+            followed[control] = self.get(links[0])
+        return followed
 
     def assert_search_kept(self, response, term, page):
         context = response.context
@@ -207,27 +210,39 @@ class SecurityLogPaginationTests(TestCase):
                 first = self.client.get(reverse("superadmin:logs"), {"q": term})
                 self.assert_search_kept(first, term, 1)
 
-                second = self.follow_single_link(first)
-                self.assert_search_kept(second, term, 2)
+                for control, second in self.follow_each_control(first).items():
+                    with self.subTest(next_from=control):
+                        self.assert_search_kept(second, term, 2)
 
-                back = self.follow_single_link(second)
-                self.assert_search_kept(back, term, 1)
+                        for back_control, back in self.follow_each_control(
+                            second
+                        ).items():
+                            with self.subTest(previous_from=back_control):
+                                self.assert_search_kept(back, term, 1)
 
     def test_page_param_is_replaced_not_duplicated(self):
         self.make_logs("a&b")
         response = self.get("?q=a%26b&page=2")
-        self.assertEqual(self.page_links(response), {"?q=a%26b&page=1"})
+        self.assertEqual(
+            self.page_links(response),
+            {"mobile": ["?q=a%26b&page=1"], "desktop": ["?q=a%26b&page=1"]},
+        )
 
     def test_empty_search_and_no_results(self):
         self.make_logs("evento")
         empty = self.get("?q=")
         self.assertEqual(empty.status_code, 200)
         self.assertEqual(empty.context["search"], "")
+        self.assertGreaterEqual(SecurityLog.objects.count(), self.TOTAL)
+        self.assertEqual(
+            empty.context["page_obj"].paginator.count, SecurityLog.objects.count()
+        )
+        self.assertEqual(len(empty.context["logs"]), SecurityLogView.paginate_by)
 
         none = self.get("?q=nada-encontrado")
         self.assertEqual(none.context["page_obj"].paginator.count, 0)
         self.assertContains(none, "Nenhum log encontrado.")
-        self.assertEqual(self.page_links(none), set())
+        self.assertEqual(self.page_links(none), {"mobile": [], "desktop": []})
 
     def test_search_value_is_escaped_in_html(self):
         term = '"><b>x'
