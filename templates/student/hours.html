@@ -7,9 +7,9 @@
 {% block content %}
 <h1>Carga horária</h1>
 
-<p>Total realizado: {{ total_hours_internship }}h</p>
+<p>Total realizado: {{ total_hours_internship|floatformat:2}}h</p>
 <p>Meta do semestre: {{ total_hour }}h</p>
-<p>Restante: {{ remaining }}h</p>
+<p>Restante: {{ remaining|floatformat:2 }}h</p>
 <p>Concluído: {{ hours_percent|floatformat:0 }}%</p>
 
 <h2>Registros recentes</h2>
