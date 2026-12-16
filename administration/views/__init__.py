@@ -15,6 +15,7 @@ from .patients import (
 from .rooms import RoomsView
 from .schedule import ScheduleView
 from .patients import PatientFirstAccessReissueView
+from .requests import RequestsView, AnswerRequestView, RegisterHours
 
 __all__ = [
     "AdministrativeHomeView",
@@ -31,4 +32,7 @@ __all__ = [
     "ScheduleView",
     "cadastrar_administrativo",
     "PatientFirstAccessReissueView",
+    "RequestsView",
+    "AnswerRequestView",
+    "RegisterHours",
 ]

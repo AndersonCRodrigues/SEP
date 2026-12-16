@@ -1,11 +1,13 @@
 from dataclasses import dataclass
-
+from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from core.utils import sincronizar_grupo
 from patient.models import Patient
+from django.utils import timezone
 
 from . import forms
+from .models import Cookie_draft
 
 SESSION_KEY = "patient_registration"
 SESSION_KEY_COMPLETED = "patient_registration_completed"
@@ -20,7 +22,7 @@ class Step:
     title: str
     icon: str
     form_class: type
-    only_if_accompanied: bool = False
+    only_if_minor: bool = False
 
 
 STEPS = (
@@ -58,7 +60,7 @@ STEPS = (
         "Nome do responsável",
         "companion",
         forms.GuardianNameForm,
-        only_if_accompanied=True,
+        only_if_minor=True,
     ),
     Step(
         "parentesco",
@@ -66,31 +68,48 @@ STEPS = (
         "Grau de parentesco",
         "companion",
         forms.GuardianRelationshipForm,
-        only_if_accompanied=True,
+        only_if_minor=True,
     ),
 )
 
 
 class PatientRegistration:
-    def __init__(self, session):
+    def __init__(self, draft, session=None):
+        self.draft = draft
         self.session = session
-        self.answers = session.get(SESSION_KEY, {})
-        self.session_complete = session.get(SESSION_KEY_COMPLETED, False)
-
-    @classmethod
-    def start(cls, session):
-        session[SESSION_KEY] = {}
-        session[SESSION_KEY_COMPLETED] = False
-        return cls(session)
+        if self.draft.data is None:
+            self.draft.data = {}
+        self.answers = self.draft.data
 
     @property
     def accompanied(self):
         return self.answers.get("acompanhante", {}).get("is_accompanied") == "sim"
 
+    @property
+    def completed(self):
+        return self.draft.status == "done"
+
+    def is_minor(self):
+        form = forms.BirthDateForm(data=self.answers.get("nascimento", {}))
+
+        if not form.is_valid():
+            return False
+
+        birth_date = form.cleaned_data["data_nascimento"]
+        today = timezone.localdate()
+
+        age = (
+            today.year
+            - birth_date.year
+            - ((today.month, today.day) < (birth_date.month, birth_date.day))
+        )
+
+        return age < 18
+
     def steps(self):
-        return [
-            step for step in STEPS if self.accompanied or not step.only_if_accompanied
-        ]
+        minor = self.is_minor()
+
+        return [step for step in STEPS if not step.only_if_minor or minor]
 
     def step(self, slug):
         return next((step for step in self.steps() if step.slug == slug), None)
@@ -109,11 +128,15 @@ class PatientRegistration:
         self.answers[step.slug] = {
             name: data.get(name, "") for name in step.form_class.base_fields
         }
-        if not self.accompanied:
-            for skipped in STEPS:
-                if skipped.only_if_accompanied:
-                    self.answers.pop(skipped.slug, None)
-        self.session[SESSION_KEY] = self.answers
+
+        active = {s.slug for s in self.steps()}
+        for slug in list(self.answers):
+            if slug not in active:
+                self.answers.pop(slug)
+
+        self.draft.save(update_fields=["data", "realese"])
+        if self.session is not None:
+            self.session[SESSION_KEY] = self.answers
 
     def first_unanswered(self):
         return next(
@@ -150,24 +173,41 @@ class PatientRegistration:
 
     @transaction.atomic
     def complete(self, registered_by):
+        status = Cookie_draft.objects.select_for_update().get(pk=self.draft.pk)
+        if status.status == "done":
+            raise ValidationError("esse cadastro ja foi realizado,por favor faça outro")
+
         values = {"registered_by": registered_by}
+
         for step in self.steps():
             form = step.form_class(data=self.answer(step))
-            form.is_valid()
+            if form.is_valid():
+                values.update(form.cleaned_data)
+            else:
+                raise ValidationError(f"{step.slug} inválido")
+
+            if not form.is_valid():
+                errors = []
+
+                for field_name, messages in form.errors.items():
+                    field = form.fields.get(field_name)
+                    label = field.label if field else step.title
+
+                    for message in messages:
+                        errors.append(f"{label}: {message}")
+
+                raise ValidationError(errors)
+
             values.update(form.cleaned_data)
 
         # Preenche os campos do endereço que não são mais perguntados no mobile
-        values.setdefault("cep", "24900-000")
-        values.setdefault("number", "S/N")
-        values.setdefault("city", "Maricá")
-        values.setdefault("state", "RJ")
 
         Patient(**values).full_clean(exclude=["password"])
         patient = Patient.objects.create_with_credentials(
             raw_data=values, created_by_user=registered_by
         )
         sincronizar_grupo(patient)
+        self.draft.status = "done"
+        self.draft.save(update_fields=["status", "realese", "patient"])
 
-        self.session.pop(SESSION_KEY, None)
-        self.session[SESSION_KEY_COMPLETED] = True
         return patient

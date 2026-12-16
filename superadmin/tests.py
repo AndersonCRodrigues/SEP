@@ -1,5 +1,7 @@
+import re
 from datetime import timedelta
 from decimal import Decimal
+from html import unescape
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -11,7 +13,9 @@ from django.utils import timezone
 from core.models import CustomUser
 
 from .models import BackupRecord, ServerStatus
-from .views import BACKUP_LEVELS, BACKUP_TITLES
+from .views import BACKUP_LEVELS, BACKUP_TITLES, SecurityLogView
+from audit.models import SecurityLog
+
 
 EXPECTED = {
     BackupRecord.Status.CONCLUIDO: (
@@ -222,3 +226,88 @@ class ServerPercentRangeTests(TestCase):
             uptime_percent=Decimal("0"), cpu_percent=0, memoria_percent=100
         ).save()
         self.assertEqual(ServerStatus.objects.count(), 2)
+
+
+class SecurityLogPaginationTests(TestCase):
+    TOTAL = 25
+
+    def setUp(self):
+        login_superadmin(self.client)
+
+    def make_logs(self, term):
+        SecurityLog.objects.bulk_create(
+            SecurityLog(action=SecurityLog.Action.LOGIN, detail=f"{term} {i}")
+            for i in range(self.TOTAL)
+        )
+
+    def get(self, query):
+        return self.client.get(reverse("superadmin:logs") + query)
+
+    @staticmethod
+    def page_links(response):
+        mobile, desktop = response.content.decode().split('class="desktop-page"', 1)
+        return {
+            control: [unescape(href) for href in re.findall(r'href="(\?[^"]*)"', html)]
+            for control, html in (("mobile", mobile), ("desktop", desktop))
+        }
+
+    def follow_each_control(self, response):
+        followed = {}
+        for control, links in self.page_links(response).items():
+            self.assertEqual(len(links), 1, f"controle {control}: {links}")
+            followed[control] = self.get(links[0])
+        return followed
+
+    def assert_search_kept(self, response, term, page):
+        context = response.context
+        self.assertEqual(context["search"], term)
+        self.assertEqual(context["page_obj"].number, page)
+        self.assertEqual(context["page_obj"].paginator.count, self.TOTAL)
+
+    def test_term_with_special_chars_survives_next_and_previous(self):
+        for term in ("a&b", "a b", "a+b", "100%", "a#b", "a=b", "ação"):
+            with self.subTest(term=term):
+                self.make_logs(term)
+                first = self.client.get(reverse("superadmin:logs"), {"q": term})
+                self.assert_search_kept(first, term, 1)
+
+                for control, second in self.follow_each_control(first).items():
+                    with self.subTest(next_from=control):
+                        self.assert_search_kept(second, term, 2)
+
+                        for back_control, back in self.follow_each_control(
+                            second
+                        ).items():
+                            with self.subTest(previous_from=back_control):
+                                self.assert_search_kept(back, term, 1)
+
+    def test_page_param_is_replaced_not_duplicated(self):
+        self.make_logs("a&b")
+        response = self.get("?q=a%26b&page=2")
+        self.assertEqual(
+            self.page_links(response),
+            {"mobile": ["?q=a%26b&page=1"], "desktop": ["?q=a%26b&page=1"]},
+        )
+
+    def test_empty_search_and_no_results(self):
+        self.make_logs("evento")
+        empty = self.get("?q=")
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.context["search"], "")
+        self.assertGreaterEqual(SecurityLog.objects.count(), self.TOTAL)
+        self.assertEqual(
+            empty.context["page_obj"].paginator.count, SecurityLog.objects.count()
+        )
+        self.assertEqual(len(empty.context["logs"]), SecurityLogView.paginate_by)
+
+        none = self.get("?q=nada-encontrado")
+        self.assertEqual(none.context["page_obj"].paginator.count, 0)
+        self.assertContains(none, "Nenhum log encontrado.")
+        self.assertEqual(self.page_links(none), {"mobile": [], "desktop": []})
+
+    def test_search_value_is_escaped_in_html(self):
+        term = '"><b>x'
+        self.make_logs(term)
+        response = self.client.get(reverse("superadmin:logs"), {"q": term})
+        self.assertNotContains(response, '"><b>x')
+        self.assertContains(response, "&quot;&gt;&lt;b&gt;x")

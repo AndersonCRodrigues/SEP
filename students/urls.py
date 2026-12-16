@@ -32,4 +32,14 @@ urlpatterns = [
         name="area_encaminhamentos",
     ),
     path("area/feedbacks/", views.FeedbacksAlunoView.as_view(), name="area_feedbacks"),
+    path(
+        "agendamentos/",
+        views.AppointmentRequestView.as_view(),
+        name="agendamentos",
+    ),
+    path(
+        "horas/",
+        views.MyHours.as_view(),
+        name="horas",
+    ),
 ]
