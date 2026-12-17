@@ -8,9 +8,9 @@ from scheduling.models import Appointment
 from triage.models import TriageFeedback
 from utils.masking import student_patient_label
 
-from ..models import CaseAssignment
+from ..models import CaseAssignment, FeedbackRead
 from .access import StudentOnly
-from .mocks import feedback_status
+from .feedbacks import NO_AUTHOR, feedback_status
 from .queue import waiting_patients
 
 Status = Appointment.Status
@@ -53,7 +53,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
             "activities": [
                 self.triage_activity(triages.first()),
                 self.referral_activity(open_cases.order_by("-start_date").first()),
-                self.feedback_activity(self.latest_feedback(user), now),
+                self.feedback_activity(self.latest_feedback(user), user),
             ],
         }
 
@@ -123,7 +123,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
         }
 
     @staticmethod
-    def feedback_activity(feedback, now):
+    def feedback_activity(feedback, user):
         activity = {
             "kind": "feedback",
             "url": reverse("students:feedbacks"),
@@ -132,10 +132,20 @@ class HomeEstudanteView(StudentOnly, TemplateView):
         if feedback is None:
             return activity | {"title": "Nenhum feedback recebido."}
 
-        label, level = feedback_status(feedback.created_at, feedback.updated_at, now)
+        read_at = (
+            FeedbackRead.objects.filter(
+                recipient_id=user.pk, triage_feedback_id=feedback.pk
+            )
+            .values_list("read_at", flat=True)
+            .first()
+        )
+        label, level = feedback_status(
+            feedback.created_at, feedback.updated_at, read_at
+        )
+        author = feedback.author.get_full_name() if feedback.author else NO_AUTHOR
         return activity | {
             "title": f"Feedback {label.lower()}",
-            "detail": f"Triagem revisada por {feedback.author.get_full_name()}",
+            "detail": f"Triagem revisada por {author}",
             "label": label,
             "level": level,
         }

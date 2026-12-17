@@ -11,7 +11,7 @@ from core.models import CustomUser
 from core.utils import sincronizar_grupo
 from patient.models import Patient, ProgressNote
 from scheduling.models import Appointment
-from students.models import CaseAssignment, Student
+from students.models import CaseAssignment, FeedbackRead, Student
 from teacher.models import Teacher
 from triage.models import TriageFeedback, TriageRecord
 
@@ -145,6 +145,7 @@ class Command(BaseCommand):
 
     @staticmethod
     def clean(student):
+        FeedbackRead.objects.filter(recipient=student).delete()
         Appointment.objects.filter(assigned_student=student).delete()
         ProgressNote.objects.filter(student=student).delete()
         CaseAssignment.objects.filter(student=student).delete()
@@ -271,6 +272,9 @@ class Command(BaseCommand):
         )
         TriageFeedback.objects.filter(pk=old.pk).update(
             created_at=now - timedelta(days=4), updated_at=now - timedelta(days=4)
+        )
+        FeedbackRead.mark_triage_feedback(
+            record.student_author, old, read_at=now - timedelta(days=3)
         )
 
         edited = TriageFeedback.objects.create(
