@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 from localflavor.br.models import BRCPFField
 
@@ -15,6 +16,14 @@ def only_digits(value):
 
 def collapse_spaces(value):
     return " ".join(value.split()) if value else value
+
+
+def fold_text(text):
+    return "".join(
+        character
+        for character in unicodedata.normalize("NFD", text.lower())
+        if not unicodedata.combining(character)
+    )
 
 
 def normalize_phone(value):

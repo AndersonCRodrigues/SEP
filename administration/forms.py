@@ -1,5 +1,4 @@
 import re
-import unicodedata
 
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
@@ -9,7 +8,7 @@ from django.utils.html import format_html
 from localflavor.br.br_states import STATE_CHOICES
 from localflavor.br.forms import BRCPFField
 
-from core.fields import format_cep, only_digits
+from core.fields import fold_text, format_cep, only_digits
 from core.models import CustomUser
 from core.validators import validate_letters, validate_phone
 from documents.models import AttendanceCertificate
@@ -80,14 +79,6 @@ class PersonFilterSelect(forms.Select):
         return f"{id_}_filter" if id_ else id_
 
 
-def sort_key(text):
-    return "".join(
-        character
-        for character in unicodedata.normalize("NFD", text.lower())
-        if not unicodedata.combining(character)
-    )
-
-
 class MedicalCertificateForm(forms.Form):
     person = forms.ChoiceField(
         label="Nome do paciente ou aluno",
@@ -145,7 +136,7 @@ class MedicalCertificateForm(forms.Form):
             for kind, kind_label, queryset in cls.people(user)
             for person in queryset
         ]
-        people.sort(key=lambda item: sort_key(item[1]))
+        people.sort(key=lambda item: fold_text(item[1]))
         return [
             (value, f"{name} ({kind_label}) - CPF: {mask_cpf(cpf)}")
             for value, name, kind_label, cpf in people
