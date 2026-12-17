@@ -37,4 +37,9 @@ urlpatterns = [
         views.AppointmentRequestView.as_view(),
         name="agendamentos",
     ),
+    path(
+        "horas/",
+        views.MyHours.as_view(),
+        name="horas",
+    ),
 ]
