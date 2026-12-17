@@ -68,12 +68,21 @@ def send_temporary_password_email(user, temporary_password, usuario_responsavel=
     except Exception as e:
         logger.error(f"Erro ao enviar e-mail de credenciais para {user.email}: {e}")
 
-        # Falha: usa o campo singular 'detail'
-        SecurityLog.objects.create(
-            user=target_user,
-            user_identifier=getattr(target_user, "email", str(target_user)),
-            action=SecurityLog.Action.CREATE,
-            target_model=user.__class__.__name__,
-            target_id=str(user.pk),
-            detail=f"Falha SMTP ao enviar e-mail de credenciais para {user.email}: {e!s}",
-        )
+        # Falha: usa o campo singular 'detail' sem propagar erro de auditoria
+        try:
+            SecurityLog.objects.create(
+                user=target_user,
+                user_identifier=getattr(target_user, "email", str(target_user)),
+                action=SecurityLog.Action.CREATE,
+                target_model=user.__class__.__name__,
+                target_id=str(user.pk),
+                detail=(
+                    f"Falha SMTP ao enviar e-mail de credenciais para "
+                    f"{user.email}: {e!s}"
+                ),
+            )
+        except Exception:
+            logger.exception(
+                "Erro ao registrar SecurityLog de falha no envio de credenciais para %s",
+                user.email,
+            )
