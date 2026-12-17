@@ -172,6 +172,7 @@ class SecurityLogPaginationTests(TestCase):
 
     def setUp(self):
         login_superadmin(self.client)
+        SecurityLog.objects.all().delete()
 
     def make_logs(self, term):
         SecurityLog.objects.bulk_create(
@@ -250,3 +251,83 @@ class SecurityLogPaginationTests(TestCase):
         response = self.client.get(reverse("superadmin:logs"), {"q": term})
         self.assertNotContains(response, '"><b>x')
         self.assertContains(response, "&quot;&gt;&lt;b&gt;x")
+
+
+class SecurityLogActionLabelTests(SimpleTestCase):
+    def test_every_label_finds_its_own_code(self):
+        for action in SecurityLog.Action:
+            with self.subTest(action=action.label):
+                self.assertIn(
+                    action.value, SecurityLog.Action.codes_matching(action.label)
+                )
+
+    def test_label_ignores_case_and_accents(self):
+        for term in ("criacao", "CRIAÇÃO", "Criação"):
+            with self.subTest(term=term):
+                self.assertEqual(
+                    SecurityLog.Action.codes_matching(term),
+                    [SecurityLog.Action.CREATE],
+                )
+
+    def test_raw_code_is_not_a_label(self):
+        self.assertEqual(SecurityLog.Action.codes_matching("LF"), [])
+
+
+class SecurityLogSearchTests(TestCase):
+    def setUp(self):
+        login_superadmin(self.client)
+        SecurityLog.objects.all().delete()
+
+    def make_log(self, action, **fields):
+        return SecurityLog.objects.create(action=action, **fields)
+
+    def search(self, term):
+        response = self.client.get(reverse("superadmin:logs"), {"q": term})
+        return {log.pk for log in response.context["logs"]}
+
+    def test_label_finds_log_with_empty_detail_and_other_identifier(self):
+        log = self.make_log(
+            SecurityLog.Action.LOGIN_FAILED, user_identifier="outra@sep.test"
+        )
+        self.assertEqual(self.search("Falha de login"), {log.pk})
+
+    def test_label_ignores_case_accents_and_extra_spaces(self):
+        log = self.make_log(SecurityLog.Action.PERMISSION_CHANGE)
+        self.assertEqual(self.search("  mudanca   DE permissao "), {log.pk})
+
+    def test_partial_label_matches_every_action_containing_it(self):
+        login = self.make_log(SecurityLog.Action.LOGIN)
+        failed = self.make_log(SecurityLog.Action.LOGIN_FAILED)
+        self.make_log(SecurityLog.Action.LOGOUT)
+        self.assertEqual(self.search("login"), {login.pk, failed.pk})
+
+    def test_not_searchable_by_code_severity_or_target(self):
+        self.make_log(
+            SecurityLog.Action.LOGIN_FAILED,
+            target_model="patient.Patient",
+            target_id="12",
+        )
+        for term in ("LF", "Crítico", "patient.Patient"):
+            with self.subTest(term=term):
+                self.assertEqual(self.search(term), set())
+
+    def test_accents_are_ignored_only_in_the_label(self):
+        self.make_log(SecurityLog.Action.UPDATE, detail="revisão do prontuário")
+        self.assertEqual(self.search("revisao"), set())
+
+    def test_detail_and_identifier_still_searchable(self):
+        by_detail = self.make_log(SecurityLog.Action.UPDATE, detail="prontuário 42")
+        by_user = self.make_log(
+            SecurityLog.Action.UPDATE, user_identifier="ana@sep.test"
+        )
+        self.assertEqual(self.search("prontuário 42"), {by_detail.pk})
+        self.assertEqual(self.search("ana@sep"), {by_user.pk})
+
+    def test_empty_term_lists_everything(self):
+        logs = {self.make_log(action).pk for action in SecurityLog.Action}
+        self.assertEqual(self.search(""), logs)
+
+    def test_search_field_promises_event_or_user_on_both_layouts(self):
+        response = self.client.get(reverse("superadmin:logs"))
+        self.assertContains(response, 'placeholder="Buscar por evento ou usuário"')
+        self.assertContains(response, 'placeholder="Buscar por evento ou usuário..."')

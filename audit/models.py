@@ -4,6 +4,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from core.fields import fold_text
 from core.models import CustomUser
 from core.permissions import ALL, BusinessRulesMixin, RoleScopedQuerySet
 
@@ -37,6 +38,11 @@ class SecurityLog(BusinessRulesMixin, models.Model):
         ROLE_CHANGE = "RC", "Mudança de papel"
         PERMISSION_CHANGE = "PC", "Mudança de permissão"
         EXPORT = "EX", "Exportação"
+
+        @classmethod
+        def codes_matching(cls, term):
+            needle = fold_text(term)
+            return [action.value for action in cls if needle in fold_text(action.label)]
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

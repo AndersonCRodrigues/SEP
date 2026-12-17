@@ -6,6 +6,7 @@ from django.utils.formats import number_format
 from django.views.generic import DetailView, ListView, TemplateView, UpdateView
 
 from audit.models import SecurityLog
+from core.fields import collapse_spaces
 from core.mixins import GroupRequiredMixin
 from core.models import CustomUser
 
@@ -162,20 +163,25 @@ class SecurityLogView(GroupRequiredMixin, ListView):
         SecurityLog.Action.DELETE: "atencao",
     }
 
+    def search_term(self):
+        return collapse_spaces(self.request.GET.get("q", ""))
+
     def get_queryset(self):
         queryset = super().get_queryset()
-        termo = self.request.GET.get("q", "").strip()
+        termo = self.search_term()
         if termo:
-            queryset = queryset.filter(
-                Q(detail__icontains=termo) | Q(user_identifier__icontains=termo)
-            )
+            condicao = Q(detail__icontains=termo) | Q(user_identifier__icontains=termo)
+            acoes = SecurityLog.Action.codes_matching(termo)
+            if acoes:
+                condicao |= Q(action__in=acoes)
+            queryset = queryset.filter(condicao)
         return queryset
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         for log in context["logs"]:
             log.severidade = self.SEVERIDADE_POR_ACTION.get(log.action, "info")
-        context["search"] = self.request.GET.get("q", "").strip()
+        context["search"] = self.search_term()
         return context
 
 
