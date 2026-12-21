@@ -64,15 +64,19 @@ def all_feedbacks(user):
 def latest_feedback(user):
     candidates = []
 
-    latest_triage = _triage_queryset(user).order_by("-created_at", "-pk").first()
+    latest_triage = (
+        _triage_queryset(user).order_by("-updated_at", "-created_at", "-pk").first()
+    )
     if latest_triage is not None:
         candidates.append(_from_triage(latest_triage))
 
-    latest_record = _record_queryset(user).order_by("-confirmed_at", "-pk").first()
+    latest_record = (
+        _record_queryset(user).order_by("-updated_at", "-confirmed_at", "-pk").first()
+    )
     if latest_record is not None:
         candidates.append(_from_record(latest_record))
 
     if not candidates:
         return None
 
-    return max(candidates, key=lambda item: item["moment"])
+    return max(candidates, key=lambda item: max(item["moment"], item["changed"]))
