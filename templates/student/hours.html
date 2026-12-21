@@ -1,0 +1,23 @@
+{% extends "student/base_student.html" %}
+
+{% block title %}Carga horária{% endblock %}
+
+{% block page_header %}{% endblock %}
+
+{% block content %}
+<h1>Carga horária</h1>
+
+<p>Total realizado: {{ total_hours_internship }}h</p>
+<p>Meta do semestre: {{ total_hour }}h</p>
+<p>Restante: {{ remaining }}h</p>
+<p>Concluído: {{ hours_percent|floatformat:0 }}%</p>
+
+<h2>Registros recentes</h2>
+<ul>
+  {% for activity in ativity_recent %}
+  <li>{{ activity.get_activity_type_display }} ({{ activity.get_category_display }}) - {{ activity.date|date:"d/m/Y" }} - {{ activity.hours_worked }}h</li>
+  {% empty %}
+  <li>Sem horas registradas.</li>
+  {% endfor %}
+</ul>
+{% endblock %}

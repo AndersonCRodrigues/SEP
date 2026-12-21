@@ -16,6 +16,7 @@ from .records import StudentRecordsView
 from .referrals import StudentReferralsView
 from .triages import StudentTriagesView, TriageCompletedView
 from .appointments import AppointmentRequestView
+from .hours import MyHours
 
 __all__ = [
     "EncaminhamentosAlunoView",
@@ -33,4 +34,5 @@ __all__ = [
     "TriagemAlunoView",
     "cadastrar_aluno",
     "AppointmentRequestView",
+    "MyHours",
 ]

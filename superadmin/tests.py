@@ -1,14 +1,21 @@
+import re
 from datetime import timedelta
+from decimal import Decimal
+from html import unescape
 
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.contrib.auth.models import Group
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from audit.models import SecurityLog
 from core.models import CustomUser
 
 from .models import BackupRecord, ServerStatus
-from .views import BACKUP_LEVELS, BACKUP_TITLES
+from .views import BACKUP_LEVELS, BACKUP_TITLES, SecurityLogView
+
 
 EXPECTED = {
     BackupRecord.Status.CONCLUIDO: (
@@ -161,3 +168,228 @@ class HomeAlertTests(TestCase):
         self.assertEqual(self.open_alerts(context), 0)
         self.assertIsNone(context["alert_server"])
         self.assertEqual(context["alert_message"], "Nenhum alerta ativo no momento.")
+
+
+class ServerPercentRangeTests(TestCase):
+    INTEGER_CASES = {-1: False, 0: True, 50: True, 100: True, 101: False}
+    UPTIME_CASES = {
+        "-0.01": False,
+        "0": True,
+        "99.99": True,
+        "100.00": True,
+        "100.01": False,
+    }
+
+    def assert_range(self, field, cases):
+        for value, accepted in cases.items():
+            with self.subTest(field=field, value=value):
+                server = make_server(**{field: value})
+                if accepted:
+                    server.full_clean()
+                    continue
+                with self.assertRaises(ValidationError) as caught:
+                    server.full_clean()
+                self.assertIn(field, caught.exception.message_dict)
+
+    def test_full_clean_accepts_only_0_to_100(self):
+        for field in ("cpu_percent", "memoria_percent"):
+            self.assert_range(field, self.INTEGER_CASES)
+        self.assert_range(
+            "uptime_percent",
+            {Decimal(value): ok for value, ok in self.UPTIME_CASES.items()},
+        )
+
+    def test_database_rejects_out_of_range_on_every_write_path(self):
+        make_server().save()
+        writes = {
+            "save": lambda: make_server(cpu_percent=101).save(),
+            "bulk_create": lambda: ServerStatus.objects.bulk_create(
+                [make_server(memoria_percent=101)]
+            ),
+            "update": lambda: ServerStatus.objects.update(
+                uptime_percent=Decimal("100.01")
+            ),
+            "uptime negativo": lambda: make_server(
+                uptime_percent=Decimal("-0.01")
+            ).save(),
+        }
+        for path, write in writes.items():
+            with self.subTest(path=path):
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    write()
+
+    def test_database_accepts_the_limits(self):
+        make_server(
+            uptime_percent=Decimal("100.00"), cpu_percent=100, memoria_percent=0
+        ).save()
+        make_server(
+            uptime_percent=Decimal("0"), cpu_percent=0, memoria_percent=100
+        ).save()
+        self.assertEqual(ServerStatus.objects.count(), 2)
+
+
+class HomeRecentActivitiesTests(TestCase):
+    TEN_DAYS = 60 * 24 * 10
+
+    def setUp(self):
+        login_superadmin(self.client)
+        SecurityLog.objects.all().delete()
+        self.now = timezone.now()
+
+    def make_logs(self, *minutes_ago):
+        for minutes in minutes_ago:
+            log = SecurityLog.objects.create(
+                action=SecurityLog.Action.LOGIN, detail=f"log {minutes}"
+            )
+            SecurityLog.objects.filter(pk=log.pk).update(
+                created_at=self.now - timedelta(minutes=minutes)
+            )
+
+    def make_backups(self, *minutes_ago):
+        BackupRecord.objects.bulk_create(
+            BackupRecord(
+                escopo=f"backup {minutes}",
+                status=BackupRecord.Status.CONCLUIDO,
+                executado_em=None
+                if minutes is None
+                else self.now - timedelta(minutes=minutes),
+            )
+            for minutes in minutes_ago
+        )
+
+    def activities(self):
+        return self.client.get(reverse("superadmin:home")).context["activities"]
+
+    def test_recent_logs_win_over_old_and_undated_backups(self):
+        self.make_logs(1, 2, 3, 4, 5)
+        self.make_backups(self.TEN_DAYS, self.TEN_DAYS, self.TEN_DAYS, None)
+        activities = self.activities()
+        self.assertEqual(len(activities), 5)
+        self.assertEqual({a["kind"] for a in activities}, {"security"})
+
+    def test_undated_backup_never_ahead_of_dated(self):
+        self.make_logs(1, 2, 3)
+        self.make_backups(None)
+        activities = self.activities()
+        self.assertEqual(
+            [(a["kind"], a["when"]) for a in activities],
+            [
+                ("security", self.now - timedelta(minutes=1)),
+                ("security", self.now - timedelta(minutes=2)),
+                ("security", self.now - timedelta(minutes=3)),
+                ("backup", None),
+            ],
+        )
+
+    def test_fewer_than_five_candidates_keeps_all_and_undated_last(self):
+        self.make_logs(10, 20)
+        self.make_backups(15, None)
+        activities = self.activities()
+        self.assertEqual(
+            [(a["kind"], a["when"] is None) for a in activities],
+            [
+                ("security", False),
+                ("backup", False),
+                ("security", False),
+                ("backup", True),
+            ],
+        )
+
+    def test_sources_are_mixed_by_date(self):
+        self.make_logs(2, 4, 6)
+        self.make_backups(1, 3, 5)
+        activities = self.activities()
+        self.assertEqual(
+            [a["kind"] for a in activities],
+            ["backup", "security", "backup", "security", "backup"],
+        )
+
+    def test_many_undated_backups_do_not_hide_a_dated_one(self):
+        self.make_backups(None, None, None, None, None, None, self.TEN_DAYS)
+        activities = self.activities()
+        self.assertIsNotNone(activities[0]["when"])
+
+
+class SecurityLogPaginationTests(TestCase):
+    TOTAL = 25
+
+    def setUp(self):
+        login_superadmin(self.client)
+
+    def make_logs(self, term):
+        SecurityLog.objects.bulk_create(
+            SecurityLog(action=SecurityLog.Action.LOGIN, detail=f"{term} {i}")
+            for i in range(self.TOTAL)
+        )
+
+    def get(self, query):
+        return self.client.get(reverse("superadmin:logs") + query)
+
+    @staticmethod
+    def page_links(response):
+        mobile, desktop = response.content.decode().split('class="desktop-page"', 1)
+        return {
+            control: [unescape(href) for href in re.findall(r'href="(\?[^"]*)"', html)]
+            for control, html in (("mobile", mobile), ("desktop", desktop))
+        }
+
+    def follow_each_control(self, response):
+        followed = {}
+        for control, links in self.page_links(response).items():
+            self.assertEqual(len(links), 1, f"controle {control}: {links}")
+            followed[control] = self.get(links[0])
+        return followed
+
+    def assert_search_kept(self, response, term, page):
+        context = response.context
+        self.assertEqual(context["search"], term)
+        self.assertEqual(context["page_obj"].number, page)
+        self.assertEqual(context["page_obj"].paginator.count, self.TOTAL)
+
+    def test_term_with_special_chars_survives_next_and_previous(self):
+        for term in ("a&b", "a b", "a+b", "100%", "a#b", "a=b", "ação"):
+            with self.subTest(term=term):
+                self.make_logs(term)
+                first = self.client.get(reverse("superadmin:logs"), {"q": term})
+                self.assert_search_kept(first, term, 1)
+
+                for control, second in self.follow_each_control(first).items():
+                    with self.subTest(next_from=control):
+                        self.assert_search_kept(second, term, 2)
+
+                        for back_control, back in self.follow_each_control(
+                            second
+                        ).items():
+                            with self.subTest(previous_from=back_control):
+                                self.assert_search_kept(back, term, 1)
+
+    def test_page_param_is_replaced_not_duplicated(self):
+        self.make_logs("a&b")
+        response = self.get("?q=a%26b&page=2")
+        self.assertEqual(
+            self.page_links(response),
+            {"mobile": ["?q=a%26b&page=1"], "desktop": ["?q=a%26b&page=1"]},
+        )
+
+    def test_empty_search_and_no_results(self):
+        self.make_logs("evento")
+        empty = self.get("?q=")
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.context["search"], "")
+        self.assertGreaterEqual(SecurityLog.objects.count(), self.TOTAL)
+        self.assertEqual(
+            empty.context["page_obj"].paginator.count, SecurityLog.objects.count()
+        )
+        self.assertEqual(len(empty.context["logs"]), SecurityLogView.paginate_by)
+
+        none = self.get("?q=nada-encontrado")
+        self.assertEqual(none.context["page_obj"].paginator.count, 0)
+        self.assertContains(none, "Nenhum log encontrado.")
+        self.assertEqual(self.page_links(none), {"mobile": [], "desktop": []})
+
+    def test_search_value_is_escaped_in_html(self):
+        term = '"><b>x'
+        self.make_logs(term)
+        response = self.client.get(reverse("superadmin:logs"), {"q": term})
+        self.assertNotContains(response, '"><b>x')
+        self.assertContains(response, "&quot;&gt;&lt;b&gt;x")
