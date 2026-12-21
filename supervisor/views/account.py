@@ -42,9 +42,12 @@ class PainelSupervisorView(GroupRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["credenciais_iniciais"] = self.request.session.pop(
-            INITIAL_CREDENTIALS_SESSION_KEY, None
-        )
+        pendentes = self.request.session.pop(INITIAL_CREDENTIALS_SESSION_KEY, None)
+        if pendentes:
+            self.request.session.save()
+        if isinstance(pendentes, dict):
+            pendentes = [pendentes]
+        context["credenciais_iniciais"] = pendentes or []
         return context
 
     def render_to_response(self, context, **response_kwargs):

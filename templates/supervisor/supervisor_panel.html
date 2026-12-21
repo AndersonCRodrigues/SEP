@@ -25,23 +25,23 @@
   {% include "components/mobile_title.html" with title="Usuários cadastrados" %}
 
   <div class="mobile-content">
-    {% if credenciais_iniciais %}
+    {% for credencial in credenciais_iniciais %}
     <div class="initial-credentials-card initial-credentials-card--mobile" role="status" aria-live="polite">
       <h2 class="initial-credentials-title">Credencial inicial gerada</h2>
       <p class="initial-credentials-note">
         Exibida apenas uma vez. Copie e envie ao aluno — ele será obrigado a trocá-la no primeiro acesso.
       </p>
-      <p class="initial-credentials-line"><strong>Aluno:</strong> {{ credenciais_iniciais.name }}</p>
-      <p class="initial-credentials-line"><strong>E-mail:</strong> {{ credenciais_iniciais.email }}</p>
-      {% if credenciais_iniciais.matricula %}
-      <p class="initial-credentials-line"><strong>Matrícula:</strong> {{ credenciais_iniciais.matricula }}</p>
+      <p class="initial-credentials-line"><strong>Aluno:</strong> {{ credencial.name }}</p>
+      <p class="initial-credentials-line"><strong>E-mail:</strong> {{ credencial.email }}</p>
+      {% if credencial.matricula %}
+      <p class="initial-credentials-line"><strong>Matrícula:</strong> {{ credencial.matricula }}</p>
       {% endif %}
       <div class="initial-credentials-secret-row">
-        <span><strong>Senha inicial:</strong> <code class="initial-credentials-code" data-initial-password>{{ credenciais_iniciais.senha_inicial }}</code></span>
+        <span><strong>Senha inicial:</strong> <code class="initial-credentials-code" data-initial-password>{{ credencial.senha_inicial }}</code></span>
         <button type="button" class="btn-acao initial-credentials-copy" data-copy-password>Copiar senha</button>
       </div>
     </div>
-    {% endif %}
+    {% endfor %}
 
     {% for usuario in usuarios_listados %}
     {% include "components/mobile_row.html" with variant="white" name=usuario.get_full_name label=usuario.get_role_display %}
@@ -70,25 +70,25 @@
   </span>
 </div>
 
-{% if credenciais_iniciais %}
+{% for credencial in credenciais_iniciais %}
 <section class="initial-credentials-card" role="status" aria-live="polite">
   <h2 class="initial-credentials-title">Aluno cadastrado — credencial inicial de primeiro acesso</h2>
   <p class="initial-credentials-note">
     Esta senha é exibida apenas uma vez. Copie e envie ao aluno por um canal seguro — no primeiro login ele será obrigado a definir uma nova senha.
   </p>
   <div class="initial-credentials-grid">
-    <p class="initial-credentials-line"><strong>Aluno:</strong> {{ credenciais_iniciais.name }}</p>
-    <p class="initial-credentials-line"><strong>E-mail:</strong> {{ credenciais_iniciais.email }}</p>
-    {% if credenciais_iniciais.matricula %}
-    <p class="initial-credentials-line"><strong>Matrícula:</strong> {{ credenciais_iniciais.matricula }}</p>
+    <p class="initial-credentials-line"><strong>Aluno:</strong> {{ credencial.name }}</p>
+    <p class="initial-credentials-line"><strong>E-mail:</strong> {{ credencial.email }}</p>
+    {% if credencial.matricula %}
+    <p class="initial-credentials-line"><strong>Matrícula:</strong> {{ credencial.matricula }}</p>
     {% endif %}
   </div>
   <div class="initial-credentials-secret-row">
-    <span><strong>Senha inicial:</strong> <code class="initial-credentials-code" data-initial-password>{{ credenciais_iniciais.senha_inicial }}</code></span>
+    <span><strong>Senha inicial:</strong> <code class="initial-credentials-code" data-initial-password>{{ credencial.senha_inicial }}</code></span>
     <button type="button" class="btn-acao initial-credentials-copy" data-copy-password>Copiar senha</button>
   </div>
 </section>
-{% endif %}
+{% endfor %}
 
 {% if usuarios_listados %}
 <div class="list-panel">

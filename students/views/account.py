@@ -79,12 +79,19 @@ def cadastrar_aluno(request):
             except DatabaseError:
                 form.add_error(None, RETRY_MESSAGE)
             else:
-                request.session[INITIAL_CREDENTIALS_SESSION_KEY] = {
-                    "name": user.get_full_name(),
-                    "email": user.email,
-                    "matricula": user.matricula,
-                    "senha_inicial": senha_inicial,
-                }
+                pendentes = request.session.get(INITIAL_CREDENTIALS_SESSION_KEY, [])
+                if isinstance(pendentes, dict):
+                    pendentes = [pendentes]
+                request.session[INITIAL_CREDENTIALS_SESSION_KEY] = [
+                    *pendentes,
+                    {
+                        "name": user.get_full_name(),
+                        "email": user.email,
+                        "matricula": user.matricula,
+                        "senha_inicial": senha_inicial,
+                    },
+                ]
+                request.session.save()
                 send_temporary_password_email(
                     user,
                     senha_inicial,
