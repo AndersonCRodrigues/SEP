@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('patient', '0006_firstacess'),
-        ('students', '0002_caseassignment_assigned_by'),
+        ('students', '0003_studentactivity_original_hours'),
         ('triage', '0003_alter_triagerecord_closed_by'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
