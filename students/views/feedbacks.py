@@ -17,13 +17,13 @@ NO_AUTHOR = "Autor não identificado"
 EDIT_MARGIN = timedelta(minutes=1)
 
 
-def feedback_status(created_at, updated_at, read_at=None):
-    latest_change = max(created_at, updated_at)
+def feedback_status(moment, updated_at, read_at=None):
+    latest_change = max(moment, updated_at)
     if read_at is not None:
         if read_at >= latest_change:
             return "Lida", "success"
         return "Editada", "danger"
-    if updated_at - created_at > EDIT_MARGIN:
+    if updated_at - moment > EDIT_MARGIN:
         return "Editada", "danger"
     return "Novo", "warning"
 

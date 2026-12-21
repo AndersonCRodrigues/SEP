@@ -4,7 +4,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from django.core.management import call_command
-from django.db import DatabaseError, IntegrityError
+from django.db import DatabaseError, IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -293,6 +293,8 @@ class FeedbackReadStateTests(TestCase):
         self.assertEqual(lista_a.context["feedbacks"][0]["label"], "Lida")
 
         # Aluno B sem leitura continua vendo Novo mesmo após 25h
+        # e não herda o recibo de leitura do Aluno A mesmo consultando fb_a
+        self.assertEqual(FeedbackRead.triage_reads_for(self.aluno_b, [fb_a.pk]), {})
         self.client.force_login(self.aluno_b)
         lista_b = self.client.get(reverse("students:feedbacks"))
         self.assertEqual(lista_b.context["feedbacks"][0]["label"], "Novo")
@@ -361,8 +363,17 @@ class FeedbackReadStateTests(TestCase):
         self.assertEqual(lista_relida.context["feedbacks"][0]["label"], "Lida")
 
     def test_feedback_read_exige_exatamente_um_alvo(self):
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(IntegrityError), transaction.atomic():
             FeedbackRead.objects.create(recipient=self.aluno_a)
+
+        fb = self._criar_feedback_triagem(self.aluno_a, self.paciente_a)
+        nota = self._criar_nota_confirmada(self.aluno_a, self.paciente_a)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            FeedbackRead.objects.create(
+                recipient=self.aluno_a,
+                triage_feedback=fb,
+                progress_note=nota,
+            )
 
 
 class FeedbacksAreaAlunoTests(TestCase):
