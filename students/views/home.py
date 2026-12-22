@@ -13,7 +13,7 @@ from .feedback_sources import (
     KIND_RECORD,
     latest_feedback as latest_student_feedback,
 )
-from .mocks import feedback_status
+from .feedbacks import feedback_status
 from .queue import waiting_patients
 
 Status = Appointment.Status
@@ -56,7 +56,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
             "activities": [
                 self.triage_activity(triages.first()),
                 self.referral_activity(open_cases.order_by("-start_date").first()),
-                self.feedback_activity(self.latest_feedback(user), now),
+                self.feedback_activity(self.latest_feedback(user)),
             ],
         }
 
@@ -121,7 +121,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
         }
 
     @staticmethod
-    def feedback_activity(feedback, now):
+    def feedback_activity(feedback):
         activity = {
             "kind": "feedback",
             "url": reverse("students:feedbacks"),
@@ -130,7 +130,9 @@ class HomeEstudanteView(StudentOnly, TemplateView):
         if feedback is None:
             return activity | {"title": "Nenhum feedback recebido."}
 
-        label, level = feedback_status(feedback["moment"], feedback["changed"], now)
+        label, level = feedback_status(
+            feedback["moment"], feedback["changed"], feedback["read_at"]
+        )
         action = (
             "Evolução confirmada"
             if feedback["kind"] == KIND_RECORD

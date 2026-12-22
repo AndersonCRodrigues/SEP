@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import DatabaseError
 from django.utils import timezone
 from django.views.generic import TemplateView
@@ -9,9 +11,20 @@ from .feedback_sources import (
     record_feedbacks,
     triage_feedbacks,
 )
-from .mocks import feedback_status
 
 COLUMNS = ("Referente a:", "Realizada por:", "Recebida:", "Status:")
+EDIT_MARGIN = timedelta(minutes=1)
+
+
+def feedback_status(moment, updated_at, read_at=None):
+    latest_change = max(moment, updated_at)
+    if read_at is not None:
+        if read_at >= latest_change:
+            return "Lida", "success"
+        return "Editada", "danger"
+    if updated_at - moment > EDIT_MARGIN:
+        return "Editada", "danger"
+    return "Novo", "warning"
 
 
 class StudentFeedbacksView(StudentOnly, TemplateView):
@@ -37,7 +50,9 @@ class StudentFeedbacksView(StudentOnly, TemplateView):
         received = all_feedbacks(user)
 
         for item in received:
-            label, level = feedback_status(item["moment"], item["changed"], now)
+            label, level = feedback_status(
+                item["moment"], item["changed"], item["read_at"]
+            )
             item["received"] = received_label(item["moment"], now)
             item["label"] = label
             item["level"] = level
