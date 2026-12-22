@@ -8,7 +8,7 @@ from django.views import View
 
 from core.models import CustomUser
 
-from .forms import LoginEmailOuMatriculaForm
+from .forms import ForcePasswordChangeForm, LoginEmailOuMatriculaForm
 
 
 class LandingPageView(View):
@@ -19,6 +19,7 @@ class LandingPageView(View):
 
 
 class ForcePasswordChangeView(LoginRequiredMixin, PasswordChangeView):
+    form_class = ForcePasswordChangeForm
     template_name = "force_password_change.html"
     success_url = reverse_lazy("home_redirect")
 
