@@ -5,12 +5,15 @@ from django.views.generic import TemplateView
 
 from core.month_calendar import displayed_month, month_calendar, month_range
 from scheduling.models import Appointment
-from triage.models import TriageFeedback
 from utils.masking import student_patient_label
 
-from ..models import CaseAssignment, FeedbackRead
+from ..models import CaseAssignment
 from .access import StudentOnly
-from .feedbacks import NO_AUTHOR, feedback_status
+from .feedback_sources import (
+    KIND_RECORD,
+    latest_feedback as latest_student_feedback,
+)
+from .feedbacks import feedback_status
 from .queue import waiting_patients
 
 Status = Appointment.Status
@@ -53,7 +56,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
             "activities": [
                 self.triage_activity(triages.first()),
                 self.referral_activity(open_cases.order_by("-start_date").first()),
-                self.feedback_activity(self.latest_feedback(user), user),
+                self.feedback_activity(self.latest_feedback(user)),
             ],
         }
 
@@ -78,12 +81,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
 
     @staticmethod
     def latest_feedback(user):
-        return (
-            TriageFeedback.objects.visible_to(user)
-            .select_related("author")
-            .order_by("-updated_at")
-            .first()
-        )
+        return latest_student_feedback(user)
 
     @staticmethod
     def triage_activity(patient):
@@ -123,7 +121,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
         }
 
     @staticmethod
-    def feedback_activity(feedback, user):
+    def feedback_activity(feedback):
         activity = {
             "kind": "feedback",
             "url": reverse("students:feedbacks"),
@@ -132,20 +130,17 @@ class HomeEstudanteView(StudentOnly, TemplateView):
         if feedback is None:
             return activity | {"title": "Nenhum feedback recebido."}
 
-        read_at = (
-            FeedbackRead.objects.filter(
-                recipient_id=user.pk, triage_feedback_id=feedback.pk
-            )
-            .values_list("read_at", flat=True)
-            .first()
-        )
         label, level = feedback_status(
-            feedback.created_at, feedback.updated_at, read_at
+            feedback["moment"], feedback["changed"], feedback["read_at"]
         )
-        author = feedback.author.get_full_name() if feedback.author else NO_AUTHOR
+        action = (
+            "Evolução confirmada"
+            if feedback["kind"] == KIND_RECORD
+            else "Triagem revisada"
+        )
         return activity | {
             "title": f"Feedback {label.lower()}",
-            "detail": f"Triagem revisada por {author}",
+            "detail": f"{action} por {feedback['author']}",
             "label": label,
             "level": level,
         }

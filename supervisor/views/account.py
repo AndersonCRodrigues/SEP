@@ -12,6 +12,7 @@ from core.models import CustomUser
 from core.notifications import enviar_credenciais_por_telefone
 from core.utils import sincronizar_grupo
 from students.models import Student
+from students.views.account import INITIAL_CREDENTIALS_SESSION_KEY
 from teacher.forms import PerfilProfessorForm
 from teacher.models import Teacher
 
@@ -38,6 +39,23 @@ class PainelSupervisorView(GroupRequiredMixin, ListView):
 
     def get_queryset(self):
         return usuarios_alunos_e_professores()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        pendentes = self.request.session.pop(INITIAL_CREDENTIALS_SESSION_KEY, None)
+        if pendentes:
+            self.request.session.save()
+        if isinstance(pendentes, dict):
+            pendentes = [pendentes]
+        context["credenciais_iniciais"] = pendentes or []
+        return context
+
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("credenciais_iniciais"):
+            response["Cache-Control"] = "no-store, private"
+            response["Pragma"] = "no-cache"
+        return response
 
 
 class PerfilSupervisorView(GroupRequiredMixin, UpdateView):
