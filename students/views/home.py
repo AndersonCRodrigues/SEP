@@ -5,11 +5,14 @@ from django.views.generic import TemplateView
 
 from core.month_calendar import displayed_month, month_calendar, month_range
 from scheduling.models import Appointment
-from triage.models import TriageFeedback
 from utils.masking import student_patient_label
 
 from ..models import CaseAssignment
 from .access import StudentOnly
+from .feedback_sources import (
+    KIND_RECORD,
+    latest_feedback as latest_student_feedback,
+)
 from .mocks import feedback_status
 from .queue import waiting_patients
 
@@ -78,12 +81,7 @@ class HomeEstudanteView(StudentOnly, TemplateView):
 
     @staticmethod
     def latest_feedback(user):
-        return (
-            TriageFeedback.objects.visible_to(user)
-            .select_related("author")
-            .order_by("-updated_at")
-            .first()
-        )
+        return latest_student_feedback(user)
 
     @staticmethod
     def triage_activity(patient):
@@ -132,10 +130,15 @@ class HomeEstudanteView(StudentOnly, TemplateView):
         if feedback is None:
             return activity | {"title": "Nenhum feedback recebido."}
 
-        label, level = feedback_status(feedback.created_at, feedback.updated_at, now)
+        label, level = feedback_status(feedback["moment"], feedback["changed"], now)
+        action = (
+            "Evolução confirmada"
+            if feedback["kind"] == KIND_RECORD
+            else "Triagem revisada"
+        )
         return activity | {
             "title": f"Feedback {label.lower()}",
-            "detail": f"Triagem revisada por {feedback.author.get_full_name()}",
+            "detail": f"{action} por {feedback['author']}",
             "label": label,
             "level": level,
         }
